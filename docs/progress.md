@@ -12,7 +12,7 @@ Updated: 2026-12-28
 - Static check: Python 3.13.5 `py_compile` passed for the changed contracts, server, and smoke script.
 - Runtime smoke: user supplied the updated smoke output from macOS/Python 3.13.18; it ended with `PASS: versioned observation, food coordinates and board map verified.`
 - Execution environment: Linux x86_64, 9 reported CPUs, about 9.7 GiB RAM. GPU/VRAM not queried. These are executor details, not the user's Mac environment.
-- Commit: unavailable because this archive has no `.git` directory.
+- Implementation commit: `af2040e1df5bc61bf9ec22e227198bdc529024fc`, pushed to `master`. The supplied source archive had no `.git`; the commit was created on the remote branch from its verified parent.
 - Next action: expose the accepted pure Food Route Planner through its own A2A service, with a separate Agent Card.
 
 ## Phase 1 — Mutation Receipt Substep
