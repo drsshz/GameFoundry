@@ -14,6 +14,7 @@ def make_observation(
         game_id="fixture-game",
         version=7,
         player_position=player_position,
+        player_direction=Action.STOP,
         ghost_positions=[],
         ghost_directions=[],
         ghost_scared_timers=[],

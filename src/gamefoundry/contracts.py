@@ -18,6 +18,7 @@ class GameObservation(BaseModel):
     game_id: str
     version: int
     player_position: tuple[float, float]
+    player_direction: Action
     ghost_positions: list[tuple[float, float]]
     ghost_directions: list[Action]
     ghost_scared_timers: list[int]

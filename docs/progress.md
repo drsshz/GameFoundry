@@ -45,7 +45,7 @@ Status: Tested
 
 Status: Implemented; MCP smoke pending
 
-- `GameObservation` now includes each ghost's direction and scared timer, the remaining capsule coordinates, and the active `RandomGhost` policy label.
+- `GameObservation` now includes Pac-Man direction, each ghost's direction and scared timer, remaining capsule coordinates, and the active `RandomGhost` policy label.
 - MCP observation reads these values from Berkeley `GameState`; it does not infer ghost state from positions.
 - Expanded the MCP smoke assertions and updated route-planner fixtures for the richer observation contract.
 - Static check: Python 3.13.5 `py_compile` passed for the changed contracts, server, smoke, and route test files.

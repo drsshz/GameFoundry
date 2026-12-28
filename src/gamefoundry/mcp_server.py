@@ -54,6 +54,7 @@ def observe(game_state: GameState) -> GameObservation:
         game_id=game_id,
         version=state_version,
         player_position=game_state.getPacmanPosition(),
+        player_direction=Action(game_state.getPacmanState().getDirection()),
         ghost_positions=game_state.getGhostPositions(),
         ghost_directions=[Action(ghost.getDirection()) for ghost in ghost_states],
         ghost_scared_timers=[ghost.scaredTimer for ghost in ghost_states],

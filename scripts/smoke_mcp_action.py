@@ -23,6 +23,7 @@ async def main() -> None:
 
         assert before["game_id"]
         assert before["version"] >= 0
+        assert before["player_direction"] in {"North", "South", "East", "West", "Stop"}
         assert len(before["ghost_directions"]) == len(before["ghost_positions"])
         assert len(before["ghost_scared_timers"]) == len(before["ghost_positions"])
         assert all(timer >= 0 for timer in before["ghost_scared_timers"])
