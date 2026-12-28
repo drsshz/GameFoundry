@@ -13,7 +13,7 @@ Updated: 2026-12-28
 - Runtime smoke: user supplied the updated smoke output from macOS/Python 3.13.18; it ended with `PASS: versioned observation, food coordinates and board map verified.`
 - Execution environment: Linux x86_64, 9 reported CPUs, about 9.7 GiB RAM. GPU/VRAM not queried. These are executor details, not the user's Mac environment.
 - Implementation commit: `af2040e1df5bc61bf9ec22e227198bdc529024fc`, pushed to `master`. The supplied source archive had no `.git`; the commit was created on the remote branch from its verified parent.
-- Next action: expose the accepted pure Food Route Planner through its own A2A service, with a separate Agent Card.
+- Next action: finish the Risk Analyst input contract and deterministic fixtures before exposing specialists as A2A services.
 
 ## Phase 1 — Mutation Receipt Substep
 
@@ -39,7 +39,18 @@ Status: Tested
 - First user runtime attempt exposed a parent-chain cycle because BFS had not marked the start tile visited. Fixed by seeding the parent map with the start tile; rerun the fixtures before considering this slice accepted.
 - Static check: Python 3.13.5 `py_compile` passed for the route module and test module.
 - Runtime unit tests: user supplied macOS/Python 3.13.18 output; all 4 tests passed in 0.000s after fixing the parent-chain cycle.
-- Next action: expose this accepted algorithm as an independently addressable Food Route Planner A2A specialist.
+- Next action: complete the Ghost Risk Analyst algorithm; A2A specialist exposure follows after both deterministic analyses pass.
+
+## Phase 3 — Ghost Risk Analyst Input Contract
+
+Status: Implemented; MCP smoke pending
+
+- `GameObservation` now includes each ghost's direction and scared timer, the remaining capsule coordinates, and the active `RandomGhost` policy label.
+- MCP observation reads these values from Berkeley `GameState`; it does not infer ghost state from positions.
+- Expanded the MCP smoke assertions and updated route-planner fixtures for the richer observation contract.
+- Static check: Python 3.13.5 `py_compile` passed for the changed contracts, server, smoke, and route test files.
+- Runtime MCP smoke for the added fields: pending.
+- Next action: run MCP smoke; then implement a one-turn exact RandomGhost risk calculation with deterministic fixtures.
 
 ## Phase 02 — Random Policy Baseline
 

@@ -23,7 +23,12 @@ async def main() -> None:
 
         assert before["game_id"]
         assert before["version"] >= 0
+        assert len(before["ghost_directions"]) == len(before["ghost_positions"])
+        assert len(before["ghost_scared_timers"]) == len(before["ghost_positions"])
+        assert all(timer >= 0 for timer in before["ghost_scared_timers"])
+        assert before["ghost_policy"] == "RandomGhost"
         assert len(before["food_positions"]) == before["food_remaining"]
+        assert all(len(position) == 2 for position in before["capsule_positions"])
         assert board["width"] > 0 and board["height"] > 0
         assert board["wall_positions"]
 

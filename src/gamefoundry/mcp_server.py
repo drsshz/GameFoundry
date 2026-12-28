@@ -49,12 +49,17 @@ def observe(game_state: GameState) -> GameObservation:
     """Convert the engine state into an MCP-friendly observation."""
 
     food_grid = cast(Grid, game_state.getFood())
+    ghost_states = game_state.getGhostStates()
     return GameObservation(
         game_id=game_id,
         version=state_version,
         player_position=game_state.getPacmanPosition(),
         ghost_positions=game_state.getGhostPositions(),
+        ghost_directions=[Action(ghost.getDirection()) for ghost in ghost_states],
+        ghost_scared_timers=[ghost.scaredTimer for ghost in ghost_states],
+        ghost_policy="RandomGhost",
         food_positions=food_grid.asList(),
+        capsule_positions=game_state.getCapsules(),
         food_remaining=game_state.getNumFood(),
         score=game_state.getScore(),
         legal_actions=game_state.getLegalActions(0),

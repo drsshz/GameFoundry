@@ -1,4 +1,5 @@
 from enum import StrEnum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -18,7 +19,11 @@ class GameObservation(BaseModel):
     version: int
     player_position: tuple[float, float]
     ghost_positions: list[tuple[float, float]]
+    ghost_directions: list[Action]
+    ghost_scared_timers: list[int]
+    ghost_policy: Literal["RandomGhost"]
     food_positions: list[tuple[int, int]]
+    capsule_positions: list[tuple[int, int]]
     food_remaining: int
     score: float
     legal_actions: list[Action]
