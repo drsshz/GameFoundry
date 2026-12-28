@@ -1,0 +1,8 @@
+{
+    "include": ["src", "scripts"],
+    "extraPaths": [
+        "src",
+        "vendor/pacman"
+    ],
+    "pythonVersion": "3.13"
+}
