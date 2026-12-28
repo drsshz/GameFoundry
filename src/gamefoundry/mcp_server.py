@@ -1,3 +1,4 @@
+import random
 import sys
 from threading import Lock
 from typing import cast
@@ -21,7 +22,7 @@ sys.path.insert(0, str(settings.engine_dir))
 from game import Grid
 from ghostAgents import RandomGhost
 from layout import Layout, tryToLoad
-from pacman import GameState
+from pacman import COLLISION_TOLERANCE, SCARED_TIME, GameState
 
 
 mcp = MCPServer(settings.mcp_server_name)
@@ -36,6 +37,9 @@ def load_layout() -> Layout:
 
 
 layout: Layout = load_layout()
+
+if settings.ghost_seed is not None:
+    random.seed(settings.ghost_seed)
 
 state: GameState = GameState()
 state.initialize(layout, layout.getNumGhosts())
@@ -56,15 +60,20 @@ def observe(game_state: GameState) -> GameObservation:
         player_position=game_state.getPacmanPosition(),
         player_direction=Action(game_state.getPacmanState().getDirection()),
         ghost_positions=game_state.getGhostPositions(),
+        ghost_start_positions=[ghost.start.getPosition() for ghost in ghost_states],
         ghost_directions=[Action(ghost.getDirection()) for ghost in ghost_states],
         ghost_scared_timers=[ghost.scaredTimer for ghost in ghost_states],
         ghost_policy="RandomGhost",
+        scared_time_duration=SCARED_TIME,
+        collision_tolerance=COLLISION_TOLERANCE,
         food_positions=food_grid.asList(),
         capsule_positions=game_state.getCapsules(),
         food_remaining=game_state.getNumFood(),
         score=game_state.getScore(),
         legal_actions=game_state.getLegalActions(0),
         done=game_state.isWin() or game_state.isLose(),
+        won=game_state.isWin(),
+        lost=game_state.isLose(),
     )
 
 

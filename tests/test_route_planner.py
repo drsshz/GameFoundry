@@ -16,15 +16,20 @@ def make_observation(
         player_position=player_position,
         player_direction=Action.STOP,
         ghost_positions=[],
+        ghost_start_positions=[],
         ghost_directions=[],
         ghost_scared_timers=[],
         ghost_policy="RandomGhost",
+        scared_time_duration=40,
+        collision_tolerance=0.7,
         food_positions=food_positions,
         capsule_positions=[],
         food_remaining=len(food_positions),
         score=0,
         legal_actions=legal_actions,
         done=False,
+        won=False,
+        lost=False,
     )
 
 

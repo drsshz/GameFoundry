@@ -1,129 +1,127 @@
-# Current Work — Proposal v0.3 Phase 1, Read Contract Substep
+# GameFoundry Progress
 
 Updated: 2026-12-28
 
-- Source: `GameFoundry-current.tar.gz`; the source archive does not contain `.git`, so no commit or pre-existing checkout changes were available to inspect. Work is in a separate `GameFoundry/` directory and the source archive remains untouched.
-- Proposal: `GameFoundry_A2A_MCP_Proposal.md`, v0.3. Current implementation follows Phase 1; this is only its first runnable-sized substep.
-- Implemented: `GameObservation` now carries a process-stable `game_id`, monotonic `version`, and remaining `food_positions`.
-- Implemented: new read-only MCP tool `get_board_map` returns layout ID, dimensions, and wall coordinates in a typed `BoardMap` contract.
-- Pylance typing: Berkeley `getFood()` result is explicitly cast to its documented `Grid` type; layout loading is wrapped in a `Layout`-returning helper that raises if `tryToLoad()` returns `None`.
-- Implemented: successful `apply_action` increments the game version and uses `expected_version` plus `command_id`; duplicate-safe receipts and receipt lookup are available.
-- Smoke script: `scripts/smoke_mcp_action.py` checks the versioned observation, board map, duplicate replay, receipt lookup, command-ID payload conflict, and stale-version rejection.
-- Static check: Python 3.13.5 `py_compile` passed for the changed contracts, server, and smoke script.
-- Runtime smoke: user supplied the updated smoke output from macOS/Python 3.13.18; it ended with `PASS: versioned observation, food coordinates and board map verified.`
-- Execution environment: Linux x86_64, 9 reported CPUs, about 9.7 GiB RAM. GPU/VRAM not queried. These are executor details, not the user's Mac environment.
-- Implementation commit: `af2040e1df5bc61bf9ec22e227198bdc529024fc`, pushed to `master`. The supplied source archive had no `.git`; the commit was created on the remote branch from its verified parent.
-- Next action: finish the Risk Analyst input contract and deterministic fixtures before exposing specialists as A2A services.
+## Scope and current architecture
 
-## Phase 1 — Mutation Receipt Substep
+- Canonical architecture: `GameFoundry_A2A_MCP_Proposal.md`, v0.3.
+- Work follows Phases 1–7. Phase 8 (local Ollama comparison) is optional and is
+  deferred. No hosted model or paid API is used.
+- Strategy Coordinator owns the bounded mission, reads and commits through MCP,
+  and delegates route planning and ghost-risk analysis over A2A.
+- Food Route Planner and Ghost Risk Analyst each have their own Agent Card and
+  do substantive deterministic analysis from supplied snapshot/map data.
+- No Observer or Action forwarding A2A agent remains in the current code.
+- `inline_analysis` is an explicit architecture baseline. `multi_agent` does not
+  fall back to local specialist code when either A2A service fails.
 
-Status: Implemented; runtime smoke pending
+## Environment and evidence limits
 
-- `apply_action` now requires `expected_version` and `command_id` and returns an `ActionReceipt`.
-- Matching repeated command IDs return the original receipt without a second transition. Reusing an ID with a different action/version is rejected.
-- Stale expected versions are rejected before transition. `get_action_receipt` supports reconciliation after a lost response.
-- Updated `strategy_agent.py` to send the expected version and a fresh command ID, and to read the observation from the receipt.
-- Expanded `scripts/smoke_mcp_action.py` to check duplicate replay, receipt lookup, command-ID payload conflict, and stale-version rejection.
-- Static check: Python 3.13.5 `py_compile` passed for the receipt contracts, MCP server, strategy demo, and expanded smoke script.
-- Runtime smoke: user supplied the expanded smoke output ending with `PASS: versioned map/observation, duplicate-safe action, receipt lookup, conflicting command and stale version verified.`
-- Receipt storage is process-local and in-memory; it does not survive process restart, as documented in proposal v0.3.
+- Host: Linux x86_64; 9 reported CPUs; 9.7 GiB RAM.
+- System Python: 3.12.16; Pydantic 2.13.4; pydantic-settings 2.15.0.
+- Project virtual environment Python: 3.13.5, but its project packages are not
+  installed. `a2a-sdk` is not available in the system or project interpreter.
+- `uv` is 0.13.15. `uv run --offline` could not resolve the locked
+  `numpy==2.5.5` wheel because it is not cached. Therefore MCP/A2A HTTP
+  integration and the benchmark harness were not run in this workspace.
+- The A2A 1.4.1 interfaces used by the servers were checked against the official
+  `a2aproject/a2a-python` v1.4.1 source. Source inspection is not runtime proof.
+- GPU/VRAM was not queried; this project phase does not use GPU execution.
+- The uploaded project archive has no `.git` directory. The working copy is
+  separate from the archive and the archive remains unchanged. Berkeley course
+  files under `vendor/pacman` and `notepad.txt` are ignored by Git.
+- Remote starting point inspected before implementation: `master` at
+  `216e8899c6a0ea95353c1595d134fe2d010728a5`. New implementation commit is
+  recorded below after the GitHub push.
 
-## Phase 2 — Food Route Planner BFS Slice
+## Current phase status
 
-Status: Tested
+| Phase | Status | Evidence / remaining gate |
+| --- | --- | --- |
+| 0 — Preserve project and historical baselines | Implemented | Existing Pac-Man code and agent benchmark files retained. Earlier Observer transport code is removed from the current product path; prior commits remain history. |
+| 1 — MCP read/action contracts | Implemented; expanded smoke pending | Versioned observations, board map, idempotent command IDs and receipt lookup are present. User supplied earlier smoke output passing version/map/receipt/conflict/stale checks. New terminal flags and the one-food terminal fixture still need the MCP smoke on the target environment. |
+| 2 — Food Route Planner | Tested | BFS routes around walls and covers direct ranking, unreachable paths, and fractional positions. Four tests passed in the user's macOS run; they also pass in this workspace. |
+| 3 — Ghost Risk Analyst | Implemented and unit-tested | Six fixtures cover exact uniform branches, immediate collision, capsule, last-food win, scared half-step capture, and misaligned ghost input. A new-process MCP smoke for all newest fields is pending. |
+| 4 — A2A specialists | Implemented; runtime pending | Separate route and risk servers, JSON contracts, and Agent Cards are present. `scripts/smoke_specialists.py` checks both results. A2A package/runtime unavailable here. |
+| 5 — Strategy Coordinator | Implemented; runtime pending | Default mode uses MCP for reads/actions and parallel A2A specialist calls; policy validates snapshot versions/actions/routes. Pure policy tests pass. One-turn A2A/MCP smoke is pending. |
+| 6 — Mission task/report/failure handling | Implemented; runtime pending | Bounded mission, call budget, deadline, cancellation signal, receipt reconciliation, report artifact, terminal/failure task states are implemented. Cancellation and failure behavior need A2A runtime exercises. |
+| 7 — Architecture/policy benchmark | Harness implemented; measurements pending | `scripts/benchmark_architecture.py` runs B0/B1/B2 on paired seeds and a separate policy comparison. No fresh score or latency result is claimed. |
+| 8 — Optional local Ollama | Planned / deferred | No model is downloaded or used. |
 
-- Added `route_planner.py`: for each legal non-Stop first move, breadth-first search finds a shortest route to the nearest reachable food.
-- Output carries game ID/version, first action, target food, path, distance, and algorithm version through Pydantic contracts.
-- Deterministic tie handling uses fixed neighbor order and stable candidate sorting. Unreachable first moves are omitted; non-grid-aligned Pac-Man positions are rejected explicitly.
-- Added hand-built `unittest` fixtures for direct ranking, wall detour, unreachable food, and fractional-position rejection.
-- First user runtime attempt exposed a parent-chain cycle because BFS had not marked the start tile visited. Fixed by seeding the parent map with the start tile; rerun the fixtures before considering this slice accepted.
-- Static check: Python 3.13.5 `py_compile` passed for the route module and test module.
-- Runtime unit tests: user supplied macOS/Python 3.13.18 output; all 4 tests passed in 0.000s after fixing the parent-chain cycle.
-- Next action: complete the Ghost Risk Analyst algorithm; A2A specialist exposure follows after both deterministic analyses pass.
+## Implemented contracts and behavior
 
-## Phase 3 — Ghost Risk Analyst Input Contract
+- `GameObservation`: game ID/version, player and ghost positions/orientations,
+  ghost scared timers and start positions, RandomGhost policy label, capsule
+  and food coordinates, score, legal actions, terminal flags, scared duration,
+  and collision tolerance.
+- `BoardMap`: layout ID/dimensions and wall coordinates.
+- `ActionReceipt`: command ID, game ID, previous/new versions, action, and
+  resulting observation. Matching duplicate commands return the same receipt;
+  payload conflicts and stale versions are rejected.
+- Receipt storage is process-local and in-memory. It does not survive restart.
+- Risk estimates cover the candidate player move and one following ghost cycle.
+  They are not long-horizon forecasts or safety guarantees.
+- Strategy policies: `survival_first` filters by `max_acceptable_risk`, then
+  prefers lower risk and shorter routes; `score_first` ranks expected food rate
+  discounted by one-turn death probability. The MCP baseline uses Manhattan
+  distance and is only an explicit comparison mode.
+- Missions return stop reason, win/loss/ongoing outcome, score/food deltas,
+  committed decision evidence, call counts, stale conflicts, invalid actions,
+  latency and failures.
 
-Status: Implemented; MCP smoke pending
+## Verification run in this workspace
 
-- `GameObservation` now includes Pac-Man direction, each ghost's direction and scared timer, remaining capsule coordinates, and the active `RandomGhost` policy label.
-- MCP observation reads these values from Berkeley `GameState`; it does not infer ghost state from positions.
-- Expanded the MCP smoke assertions and updated route-planner fixtures for the richer observation contract.
-- Static check: Python 3.13.5 `py_compile` passed for the changed contracts, server, smoke, and route test files.
-- Runtime MCP smoke for the added fields: pending.
-- Next action: run MCP smoke; then implement a one-turn exact RandomGhost risk calculation with deterministic fixtures.
+- `python -m py_compile src/gamefoundry/*.py scripts/*.py tests/*.py` passed
+  using system Python 3.12.16.
+- `PYTHONPATH=src python -m unittest discover -s tests -v` passed 15 pure
+  tests using system Pydantic 2.13.4. The project lock specifies Python 3.13 and
+  Pydantic 2.14.4, so target-version rerun remains required.
+- Not run: MCP HTTP smoke, A2A specialist smoke, bounded mission smoke,
+  one-food terminal fixture, cancellation/failure integration checks, and
+  B0/B1/B2 benchmark.
+- No new benchmark measurements were produced.
 
-## Phase 02 — Random Policy Baseline
+## Historical baseline evidence
 
-Status: Benchmarked
+These are previously recorded user/developer results, not remeasured in this
+implementation pass:
 
-- Agent: RandomPolicyAgent
-- Engine: Berkeley Pac-Man v1.004
-- Python: 3.13.18
-- Platform: macOS
-- Layout: smallClassic
-- Episodes: 100
-- Fixed random seed: Yes
-- Completed episodes: 100/100
-- Average score: -447.52
-- Win rate: 0%
-- Wall-clock time: 0.592s
-- Throughput: 168.92 games/s
-- Execution failures: 0
-- Git commit: Not recorded
+- Berkeley Pac-Man v1.004, Python 3.13.18, macOS, `smallClassic`, 100 episodes
+  per agent.
+- RandomPolicyAgent: average score -447.52, win rate 0%, 0 execution failures,
+  0.592s total wall time, 168.92 games/s.
+- InstrumentedGreedyAgent: -274.72 average score.
+- InstrumentedGreedyNoStopAgent: -136.61 average score.
+- InstrumentedMobilityAgent: -310.58 average score.
+- InstrumentedMobilityNoStopAgent: -204.70 average score.
+- Earlier `docs/progress.md` recorded historical timing/throughput. Those values
+  are not used to claim that the new multi-agent design is faster or better.
 
-## Phase 02 — Random Policy Baseline
+## Decisions and known limitations
 
-Status: Benchmarked
+- One MCP process owns one in-memory game; no reset tool or multi-game session
+  isolation exists.
+- Action receipts are not durable and cannot reconcile after process restart.
+- Risk analysis assumes the configured `RandomGhost` policy and current
+  Berkeley transition rules. A different ghost policy requires a new model and
+  deterministic fixtures.
+- A2A services currently use local HTTP without authentication. This is a
+  learning lab, not production multi-tenant infrastructure.
+- Pairing ghost seeds pairs initial conditions; different selected actions can
+  lead to different random trajectories.
+- The benchmark script measures local process/client costs and service latency;
+  it also emits paired bootstrap intervals. Results must be interpreted with the
+  recorded workload, sample size, and runtime limits.
 
-- Agent: RandomPolicyAgent
-- Engine: Berkeley Pac-Man v1.004
-- Python: 3.13.18
-- Platform: macOS
-- Layout: smallClassic
-- Episodes: 100
-- Fixed random seed: Yes
-- Completed episodes: 100/100
-- Average score: -447.52
-- Win rate: 0%
-- Wall-clock time: 0.592s
-- Throughput: 168.92 games/s
-- Execution failures: 0
-- Git commit: Not recorded
+## Next action
 
-## Agent Benchmarks
+Run the unit, MCP smoke, specialist A2A smoke, one-turn strategy mission, and
+cancellation/failure checks in the user's Python 3.13 environment with the
+locked dependencies installed. Fix any runtime incompatibility before treating
+Phases 4–6 as accepted. Then run the matched architecture and policy benchmark;
+record the actual output, sample size, environment and commit. Phase 8 remains
+deferred until that evidence is available.
 
-Status: Benchmarked
+## Implementation commit
 
-- Layout: smallClassic
-- Episodes: 100 per agent
-- InstrumentedGreedyAgent average score: -274.72
-- InstrumentedGreedyNoStopAgent average score: -136.61
-- InstrumentedMobilityAgent average score: -310.58
-- InstrumentedMobilityNoStopAgent average score: -204.70
-- Results: benchmarks/results/
-
-## MCP Integration
-
-Status: Implemented and smoke-tested
-
-- Tool discovery and observation tested over stdio and Streamable HTTP.
-- HTTP apply_action tested with a Pac-Man move and ghost turns.
-- Subsequent observation matched the returned state.
-- Ghost policy: Berkeley RandomGhost.
-- Current design: one shared in-memory game per server process.
-- Changes after commit 9aabbda: not yet committed.
-
-### Limitations
-
-- Invalid-action, terminal-state and concurrency tests pending.
-- No reset tool or multi-game session isolation.
-- HTTP setup is local-only; production authentication is pending.
-
-## A2A Integration
-
-Status: Planned
-
-- Goal: Strategy Agent communicates with MCP game tools.
-- Goal: A2A client sends requests to the Strategy Agent.
-- SDK installation and compatibility: pending verification.
-- Next: implement and test the A2A agent endpoint and client.
+- Commit: pending push.

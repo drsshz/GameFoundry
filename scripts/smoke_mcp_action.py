@@ -23,11 +23,16 @@ async def main() -> None:
 
         assert before["game_id"]
         assert before["version"] >= 0
+        assert before["done"] == (before["won"] or before["lost"])
+        assert not (before["won"] and before["lost"])
         assert before["player_direction"] in {"North", "South", "East", "West", "Stop"}
         assert len(before["ghost_directions"]) == len(before["ghost_positions"])
+        assert len(before["ghost_start_positions"]) == len(before["ghost_positions"])
         assert len(before["ghost_scared_timers"]) == len(before["ghost_positions"])
         assert all(timer >= 0 for timer in before["ghost_scared_timers"])
         assert before["ghost_policy"] == "RandomGhost"
+        assert before["scared_time_duration"] > 0
+        assert before["collision_tolerance"] > 0
         assert len(before["food_positions"]) == before["food_remaining"]
         assert all(len(position) == 2 for position in before["capsule_positions"])
         assert board["width"] > 0 and board["height"] > 0
