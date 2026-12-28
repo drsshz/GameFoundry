@@ -1,44 +1,74 @@
 import sys
-from enum import StrEnum
 from threading import Lock
-from gamefoundry.contracts import Action, GameObservation
-from mcp.server import MCPServer
+from typing import cast
+from uuid import uuid4
 from urllib.parse import urlsplit
 
+from mcp.server import MCPServer
+
+from gamefoundry.contracts import (
+    Action,
+    ActionReceipt,
+    BoardMap,
+    GameObservation,
+)
 from gamefoundry.settings import settings
 
 
 # Berkeley modules use top-level imports such as "from game import ...".
 sys.path.insert(0, str(settings.engine_dir))
 
-from layout import tryToLoad
+from game import Grid
+from ghostAgents import RandomGhost
+from layout import Layout, tryToLoad
 from pacman import GameState
 
 
 mcp = MCPServer(settings.mcp_server_name)
 state_lock = Lock()
 
-layout = tryToLoad(str(settings.layout_path))
 
-if layout is None:
-    raise RuntimeError(
-        f"Game layout not found: {settings.layout_path}"
-    )
+def load_layout() -> Layout:
+    loaded_layout = tryToLoad(str(settings.layout_path))
+    if loaded_layout is None:
+        raise RuntimeError(f"Game layout not found: {settings.layout_path}")
+    return loaded_layout
+
+
+layout: Layout = load_layout()
 
 state: GameState = GameState()
 state.initialize(layout, layout.getNumGhosts())
+game_id = str(uuid4())
+state_version = 0
+command_payloads: dict[str, tuple[Action, int]] = {}
+command_receipts: dict[str, ActionReceipt] = {}
 
 
 def observe(game_state: GameState) -> GameObservation:
     """Convert the engine state into an MCP-friendly observation."""
 
+    food_grid = cast(Grid, game_state.getFood())
     return GameObservation(
+        game_id=game_id,
+        version=state_version,
         player_position=game_state.getPacmanPosition(),
         ghost_positions=game_state.getGhostPositions(),
+        food_positions=food_grid.asList(),
         food_remaining=game_state.getNumFood(),
         score=game_state.getScore(),
         legal_actions=game_state.getLegalActions(0),
         done=game_state.isWin() or game_state.isLose(),
+    )
+
+
+def board_map() -> BoardMap:
+    walls = layout.walls
+    return BoardMap(
+        layout_id=settings.layout.removesuffix(".lay"),
+        width=walls.width,
+        height=walls.height,
+        wall_positions=walls.asList(),
     )
 
 
@@ -51,12 +81,43 @@ def get_game_state() -> GameObservation:
 
 
 @mcp.tool()
-def apply_action(action: Action) -> GameObservation:
-    """Apply one legal Pac-Man action and return the resulting state."""
-
-    global state
+def get_board_map() -> BoardMap:
+    """Return the immutable layout topology for route and risk analysis."""
 
     with state_lock:
+        return board_map()
+
+
+@mcp.tool()
+def apply_action(
+    action: Action,
+    expected_version: int,
+    command_id: str,
+) -> ActionReceipt:
+    """Apply one version-checked action and return its idempotent receipt."""
+
+    global state
+    global state_version
+
+    with state_lock:
+        normalized_command_id = command_id.strip()
+        if not normalized_command_id:
+            raise ValueError("command_id must not be empty.")
+
+        previous_payload = command_payloads.get(normalized_command_id)
+        if previous_payload is not None:
+            if previous_payload != (action, expected_version):
+                raise ValueError(
+                    "command_id was already used with a different payload."
+                )
+            return command_receipts[normalized_command_id]
+
+        if expected_version != state_version:
+            raise ValueError(
+                f"Stale game version: expected {expected_version}, "
+                f"current version is {state_version}."
+            )
+
         if state.isWin() or state.isLose():
             raise ValueError("The game has already ended.")
 
@@ -68,12 +129,48 @@ def apply_action(action: Action) -> GameObservation:
                 f"Legal actions: {legal_actions}"
             )
 
-        state = state.generateSuccessor(0, action.value)
-        return observe(state)
+        next_state = state.generateSuccessor(0, action.value)
+
+        for ghost_index in range(1, next_state.getNumAgents()):
+            if next_state.isWin() or next_state.isLose():
+                break
+
+            ghost = RandomGhost(ghost_index)
+            ghost_action = ghost.getAction(next_state)
+            next_state = next_state.generateSuccessor(
+                ghost_index,
+                ghost_action,
+            )
+
+        previous_version = state_version
+        state = next_state
+        state_version += 1
+        receipt = ActionReceipt(
+            command_id=normalized_command_id,
+            game_id=game_id,
+            previous_version=previous_version,
+            new_version=state_version,
+            action=action,
+            observation=observe(state),
+        )
+        command_payloads[normalized_command_id] = (action, expected_version)
+        command_receipts[normalized_command_id] = receipt
+        return receipt
+
+
+@mcp.tool()
+def get_action_receipt(command_id: str) -> ActionReceipt:
+    """Return a previously committed action receipt by command ID."""
+
+    with state_lock:
+        receipt = command_receipts.get(command_id.strip())
+        if receipt is None:
+            raise ValueError(f"No receipt found for command_id: {command_id}")
+        return receipt
 
 
 if __name__ == "__main__":
-    url = urlsplit(settings.mcp_server_url)
+    url = urlsplit(str(settings.mcp_server_url))
 
     if url.hostname is None:
         raise ValueError("MCP server URL must include a hostname")
@@ -81,5 +178,5 @@ if __name__ == "__main__":
     mcp.run(
         transport="streamable-http",
         host=url.hostname,
-        port=url.port if url.port is not None else 8000,
+        port=url.port or 8000,
     )

@@ -1,5 +1,7 @@
 import asyncio
 import json
+from uuid import uuid4
+
 from gamefoundry.settings import settings
 from mcp import Client
 
@@ -15,8 +17,15 @@ async def call_tool(client: Client, name: str, arguments: dict) -> dict:
 
 async def main() -> None:
 
-    async with Client(settings.mcp_server_url) as client:
+    async with Client(str(settings.mcp_server_url)) as client:
         before = await call_tool(client, "get_game_state", {})
+        board = await call_tool(client, "get_board_map", {})
+
+        assert before["game_id"]
+        assert before["version"] >= 0
+        assert len(before["food_positions"]) == before["food_remaining"]
+        assert board["width"] > 0 and board["height"] > 0
+        assert board["wall_positions"]
 
         if before["done"]:
             raise RuntimeError("The game has already ended.")
@@ -31,24 +40,69 @@ async def main() -> None:
             raise RuntimeError("No moving action is currently available.")
 
         action = moving_actions[0]
+        command_id = str(uuid4())
+        command = {
+            "action": action,
+            "expected_version": before["version"],
+            "command_id": command_id,
+        }
 
-        after = await call_tool(
+        receipt = await call_tool(client, "apply_action", command)
+        duplicate_receipt = await call_tool(
             client,
             "apply_action",
-            {"action": action},
+            command,
         )
+        looked_up_receipt = await call_tool(
+            client,
+            "get_action_receipt",
+            {"command_id": command_id},
+        )
+        after = receipt["observation"]
 
         observed = await call_tool(client, "get_game_state", {})
 
         assert after["player_position"] != before["player_position"]
+        assert after["game_id"] == before["game_id"]
+        assert after["version"] == before["version"] + 1
+        assert receipt["previous_version"] == before["version"]
+        assert receipt["new_version"] == after["version"]
+        assert duplicate_receipt == receipt
+        assert looked_up_receipt == receipt
         assert observed == after
+
+        conflicting_result = await client.call_tool(
+            "apply_action",
+            {
+                **command,
+                "action": "Stop" if action != "Stop" else "North",
+            },
+        )
+        assert conflicting_result.is_error
+
+        stale_result = await client.call_tool(
+            "apply_action",
+            {
+                "action": action,
+                "expected_version": before["version"],
+                "command_id": str(uuid4()),
+            },
+        )
+        assert stale_result.is_error
 
         print(f"Action: {action}")
         print("Before:")
         print(json.dumps(before, indent=2))
+        print("Receipt:")
+        print(json.dumps(receipt, indent=2))
         print("After:")
         print(json.dumps(after, indent=2))
-        print("PASS: move applied and subsequent observation matches.")
+        print("Board map:")
+        print(json.dumps(board, indent=2))
+        print(
+            "PASS: versioned map/observation, duplicate-safe action, "
+            "receipt lookup, conflicting command and stale version verified."
+        )
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ from gamefoundry.settings import settings
 async def main() -> None:
     
 
-    async with Client(settings.mcp_server_url) as client:
+    async with Client(str(settings.mcp_server_url)) as client:
         tools = await client.list_tools()
         print("Tools:", [tool.name for tool in tools.tools])
 

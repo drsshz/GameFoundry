@@ -1,7 +1,12 @@
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, StringConstraints, field_validator
+from pydantic import (
+    AnyHttpUrl,
+    Field,
+    StringConstraints,
+    field_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -27,11 +32,26 @@ class _Settings(BaseSettings):
 
     mcp_server_name: NonEmptyStr = "GameFoundry"
     transport: Literal["stdio", "streamable-http"] = "stdio"
-    mcp_server_url: NonEmptyStr =  "http://127.0.0.1:8000/mcp"
+
+    mcp_server_url: AnyHttpUrl = AnyHttpUrl(
+        "http://127.0.0.1:8000/mcp"
+    )
+    a2a_url: AnyHttpUrl = AnyHttpUrl(
+        "http://127.0.0.1:9999"
+    )
+
     layout: str = Field(
         default="originalClassic.lay",
         pattern=r"^[a-zA-Z0-9_-]+\.lay$",
     )
+
+    @field_validator("mcp_server_url", "a2a_url")
+    @classmethod
+    def require_url_host(cls, value: AnyHttpUrl) -> AnyHttpUrl:
+        if not value.host:
+            raise ValueError("URL must include a host")
+
+        return value
 
     @field_validator("layout", mode="before")
     @classmethod
