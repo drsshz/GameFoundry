@@ -76,6 +76,7 @@ Updated: 2026-12-28
 - `PYTHONPATH=src python -m unittest discover -s tests -v` passed 15 pure
   tests using system Pydantic 2.13.4. The project lock specifies Python 3.13 and
   Pydantic 2.14.4, so target-version rerun remains required.
+- `uv lock --check --offline` passed; the lockfile matches `pyproject.toml`.
 - Not run: MCP HTTP smoke, A2A specialist smoke, bounded mission smoke,
   one-food terminal fixture, cancellation/failure integration checks, and
   B0/B1/B2 benchmark.
@@ -124,4 +125,6 @@ deferred until that evidence is available.
 
 ## Implementation commit
 
-- Commit: pending push.
+- Commit: `d815d5762daba6222bd1760b6f2f3b4bad86c567` — A2A Strategy Coordinator,
+  substantive route/risk specialists, bounded mission handling, smoke scripts,
+  and benchmark harness.
