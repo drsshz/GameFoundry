@@ -89,7 +89,7 @@ def choose_multi_agent_action(
         "risk",
     )
 
-    legal_actions = set(observation.legal_actions)
+    legal_actions = set(observation.player.legal_actions)
     risk_by_action = _unique_risk_actions(risks)
     if set(risk_by_action) != legal_actions:
         raise AssessmentError("Risk assessment must cover every legal action exactly once.")
@@ -152,15 +152,15 @@ def choose_multi_agent_action(
 def choose_manhattan_baseline(observation: GameObservation) -> Decision:
     """Choose a legal move that minimizes Manhattan distance to remaining food."""
 
-    if not observation.food_positions:
+    if not observation.items.food_positions:
         raise NoRouteError("The baseline has no remaining food target.")
 
-    start_x, start_y = observation.player_position
+    start_x, start_y = observation.player.position
     if not start_x.is_integer() or not start_y.is_integer():
         raise AssessmentError("Baseline requires a grid-aligned player position.")
 
     choices: list[tuple[int, str, Action]] = []
-    for action in observation.legal_actions:
+    for action in observation.player.legal_actions:
         if action == Action.STOP:
             continue
         dx, dy = {
@@ -172,7 +172,7 @@ def choose_manhattan_baseline(observation: GameObservation) -> Decision:
         next_position = (int(start_x) + dx, int(start_y) + dy)
         distance = min(
             abs(next_position[0] - food_x) + abs(next_position[1] - food_y)
-            for food_x, food_y in observation.food_positions
+            for food_x, food_y in observation.items.food_positions
         )
         choices.append((distance, action.value, action))
 
@@ -215,17 +215,17 @@ def _unique_routes(
     assessment: RouteAssessment,
 ) -> dict[Action, RouteCandidate]:
     result: dict[Action, RouteCandidate] = {}
-    if any(not value.is_integer() for value in observation.player_position):
+    if any(not value.is_integer() for value in observation.player.position):
         raise AssessmentError("Route validation requires a grid-aligned player tile.")
-    start = tuple(int(value) for value in observation.player_position)
+    start = tuple(int(value) for value in observation.player.position)
     walls = set(board_map.wall_positions)
-    food_positions = set(observation.food_positions)
+    food_positions = set(observation.items.food_positions)
 
     for candidate in assessment.candidates:
         action = candidate.first_action
         if action in result:
             raise AssessmentError("Route assessment contains a duplicate first action.")
-        if action not in observation.legal_actions or action == Action.STOP:
+        if action not in observation.player.legal_actions or action == Action.STOP:
             raise AssessmentError("Route assessment recommends an illegal first action.")
         if candidate.target_food not in food_positions:
             raise AssessmentError("Route assessment target is not remaining food.")

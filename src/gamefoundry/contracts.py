@@ -38,28 +38,73 @@ class MissionStopReason(StrEnum):
     ACTION_OUTCOME_UNKNOWN = "action_outcome_unknown"
 
 
+class PlayerObservation(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    position: tuple[float, float]
+    direction: Action
+    legal_actions: tuple[Action, ...]
+
+
+class GhostObservation(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    position: tuple[float, float]
+    start_position: tuple[float, float]
+    direction: Action
+    scared_timer: int = Field(ge=0)
+
+
+class BoardItems(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    food_positions: tuple[tuple[int, int], ...]
+    capsule_positions: tuple[tuple[int, int], ...]
+
+    @property
+    def food_remaining(self) -> int:
+        return len(self.food_positions)
+
+
+class GameRules(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    ghost_policy: Literal["RandomGhost"]
+    scared_time_duration: int = Field(gt=0)
+    collision_tolerance: float = Field(ge=0)
+
+
+class GameStatus(StrEnum):
+    ONGOING = "ongoing"
+    WIN = "win"
+    LOSS = "loss"
+
+    @classmethod
+    def from_flags(cls, *, won: bool, lost: bool) -> "GameStatus":
+        if won and lost:
+            raise ValueError("Game cannot be both won and lost.")
+        if won:
+            return cls.WIN
+        if lost:
+            return cls.LOSS
+        return cls.ONGOING
+
+
 class GameObservation(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     game_id: str
-    version: int
-    player_position: tuple[float, float]
-    player_direction: Action
-    ghost_positions: list[tuple[float, float]]
-    ghost_start_positions: list[tuple[float, float]]
-    ghost_directions: list[Action]
-    ghost_scared_timers: list[int]
-    ghost_policy: Literal["RandomGhost"]
-    scared_time_duration: int
-    collision_tolerance: float
-    food_positions: list[tuple[int, int]]
-    capsule_positions: list[tuple[int, int]]
-    food_remaining: int
+    version: int = Field(ge=0)
+    player: PlayerObservation
+    ghosts: tuple[GhostObservation, ...]
+    items: BoardItems
+    rules: GameRules
     score: float
-    legal_actions: list[Action]
-    done: bool
-    won: bool = False
-    lost: bool = False
+    status: GameStatus
+
+    @property
+    def done(self) -> bool:
+        return self.status != GameStatus.ONGOING
 
 
 class BoardMap(BaseModel):

@@ -13,6 +13,11 @@ from gamefoundry.contracts import (
     ActionReceipt,
     BoardMap,
     GameObservation,
+    PlayerObservation,
+    GhostObservation,
+    BoardItems,
+    GameRules,
+    GameStatus,
 )
 from gamefoundry.settings import settings
 
@@ -58,23 +63,31 @@ def observe(game_state: GameState) -> GameObservation:
     return GameObservation(
         game_id=game_id,
         version=state_version,
-        player_position=game_state.getPacmanPosition(),
-        player_direction=Action(game_state.getPacmanState().getDirection()),
-        ghost_positions=game_state.getGhostPositions(),
-        ghost_start_positions=[ghost.start.getPosition() for ghost in ghost_states],
-        ghost_directions=[Action(ghost.getDirection()) for ghost in ghost_states],
-        ghost_scared_timers=[ghost.scaredTimer for ghost in ghost_states],
-        ghost_policy="RandomGhost",
-        scared_time_duration=SCARED_TIME,
-        collision_tolerance=COLLISION_TOLERANCE,
-        food_positions=food_grid.asList(),
-        capsule_positions=game_state.getCapsules(),
-        food_remaining=game_state.getNumFood(),
+        player=PlayerObservation(
+            position=game_state.getPacmanPosition(),
+            direction=Action(game_state.getPacmanState().getDirection()),
+            legal_actions=tuple(game_state.getLegalActions(0)),
+        ),
+        ghosts=tuple(
+            GhostObservation(
+                position=ghost.getPosition(),
+                start_position=ghost.start.getPosition(),
+                direction=Action(ghost.getDirection()),
+                scared_timer=ghost.scaredTimer,
+            )
+            for ghost in ghost_states
+        ),
+        items=BoardItems(
+            food_positions=tuple(food_grid.asList()),
+            capsule_positions=tuple(game_state.getCapsules()),
+        ),
+        rules=GameRules(
+            ghost_policy="RandomGhost",
+            scared_time_duration=SCARED_TIME,
+            collision_tolerance=COLLISION_TOLERANCE,
+        ),
         score=game_state.getScore(),
-        legal_actions=game_state.getLegalActions(0),
-        done=game_state.isWin() or game_state.isLose(),
-        won=game_state.isWin(),
-        lost=game_state.isLose(),
+        status=GameStatus.from_flags(won=game_state.isWin(), lost=game_state.isLose()),
     )
 
 

@@ -23,27 +23,28 @@ async def main() -> None:
 
         assert before["game_id"]
         assert before["version"] >= 0
-        assert before["done"] == (before["won"] or before["lost"])
-        assert not (before["won"] and before["lost"])
-        assert before["player_direction"] in {"North", "South", "East", "West", "Stop"}
-        assert len(before["ghost_directions"]) == len(before["ghost_positions"])
-        assert len(before["ghost_start_positions"]) == len(before["ghost_positions"])
-        assert len(before["ghost_scared_timers"]) == len(before["ghost_positions"])
-        assert all(timer >= 0 for timer in before["ghost_scared_timers"])
-        assert before["ghost_policy"] == "RandomGhost"
-        assert before["scared_time_duration"] > 0
-        assert before["collision_tolerance"] > 0
-        assert len(before["food_positions"]) == before["food_remaining"]
-        assert all(len(position) == 2 for position in before["capsule_positions"])
+        assert before["status"] in {"ongoing", "win", "loss"}
+        assert before["player"]["direction"] in {"North", "South", "East", "West", "Stop"}
+        assert all(
+            len(ghost["position"]) == len(ghost["start_position"]) == 2
+            and ghost["scared_timer"] >= 0
+            and ghost["direction"] in {"North", "South", "East", "West", "Stop"}
+            for ghost in before["ghosts"]
+        )
+        assert before["rules"]["ghost_policy"] == "RandomGhost"
+        assert before["rules"]["scared_time_duration"] > 0
+        assert before["rules"]["collision_tolerance"] > 0
+        assert all(len(position) == 2 for position in before["items"]["food_positions"])
+        assert all(len(position) == 2 for position in before["items"]["capsule_positions"])
         assert board["width"] > 0 and board["height"] > 0
         assert board["wall_positions"]
 
-        if before["done"]:
+        if before["status"] != "ongoing":
             raise RuntimeError("The game has already ended.")
 
         moving_actions = [
             action
-            for action in before["legal_actions"]
+            for action in before["player"]["legal_actions"]
             if action != "Stop"
         ]
 
@@ -73,7 +74,7 @@ async def main() -> None:
 
         observed = await call_tool(client, "get_game_state", {})
 
-        assert after["player_position"] != before["player_position"]
+        assert after["player"]["position"] != before["player"]["position"]
         assert after["game_id"] == before["game_id"]
         assert after["version"] == before["version"] + 1
         assert receipt["previous_version"] == before["version"]

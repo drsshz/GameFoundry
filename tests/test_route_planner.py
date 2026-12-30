@@ -1,6 +1,6 @@
 import unittest
 
-from gamefoundry.contracts import Action, BoardMap, GameObservation
+from gamefoundry.contracts import (Action, BoardMap, GameObservation, PlayerObservation, BoardItems, GameRules, GameStatus)
 from gamefoundry.route_planner import plan_routes
 
 
@@ -13,23 +13,12 @@ def make_observation(
     return GameObservation(
         game_id="fixture-game",
         version=7,
-        player_position=player_position,
-        player_direction=Action.STOP,
-        ghost_positions=[],
-        ghost_start_positions=[],
-        ghost_directions=[],
-        ghost_scared_timers=[],
-        ghost_policy="RandomGhost",
-        scared_time_duration=40,
-        collision_tolerance=0.7,
-        food_positions=food_positions,
-        capsule_positions=[],
-        food_remaining=len(food_positions),
+        player=PlayerObservation(position=player_position, direction=Action.STOP, legal_actions=tuple(legal_actions)),
+        ghosts=(),
+        items=BoardItems(food_positions=tuple(food_positions), capsule_positions=()),
+        rules=GameRules(ghost_policy="RandomGhost", scared_time_duration=40, collision_tolerance=0.7),
         score=0,
-        legal_actions=legal_actions,
-        done=False,
-        won=False,
-        lost=False,
+        status=GameStatus.ONGOING,
     )
 
 

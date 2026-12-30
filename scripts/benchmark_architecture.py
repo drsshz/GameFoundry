@@ -25,6 +25,11 @@ from gamefoundry.contracts import (
     BoardMap,
     ExecutionMode,
     GameObservation,
+    PlayerObservation,
+    GhostObservation,
+    BoardItems,
+    GameRules,
+    GameStatus,
     MissionObjective,
     MissionReport,
     MissionRequest,
@@ -87,23 +92,31 @@ def observation_from_state(
     return GameObservation(
         game_id=game_id,
         version=version,
-        player_position=state.getPacmanPosition(),
-        player_direction=Action(state.getPacmanState().getDirection()),
-        ghost_positions=state.getGhostPositions(),
-        ghost_start_positions=[ghost.start.getPosition() for ghost in ghosts],
-        ghost_directions=[Action(ghost.getDirection()) for ghost in ghosts],
-        ghost_scared_timers=[ghost.scaredTimer for ghost in ghosts],
-        ghost_policy="RandomGhost",
-        scared_time_duration=SCARED_TIME,
-        collision_tolerance=COLLISION_TOLERANCE,
-        food_positions=food_grid.asList(),
-        capsule_positions=state.getCapsules(),
-        food_remaining=state.getNumFood(),
+        player=PlayerObservation(
+            position=state.getPacmanPosition(),
+            direction=Action(state.getPacmanState().getDirection()),
+            legal_actions=tuple(state.getLegalActions(0)),
+        ),
+        ghosts=tuple(
+            GhostObservation(
+                position=ghost.getPosition(),
+                start_position=ghost.start.getPosition(),
+                direction=Action(ghost.getDirection()),
+                scared_timer=ghost.scaredTimer,
+            )
+            for ghost in ghosts
+        ),
+        items=BoardItems(
+            food_positions=tuple(food_grid.asList()),
+            capsule_positions=tuple(state.getCapsules()),
+        ),
+        rules=GameRules(
+            ghost_policy="RandomGhost",
+            scared_time_duration=SCARED_TIME,
+            collision_tolerance=COLLISION_TOLERANCE,
+        ),
         score=state.getScore(),
-        legal_actions=state.getLegalActions(0),
-        done=state.isWin() or state.isLose(),
-        won=state.isWin(),
-        lost=state.isLose(),
+        status=GameStatus.from_flags(won=state.isWin(), lost=state.isLose()),
     )
 
 
@@ -174,11 +187,11 @@ def run_direct_episode(
     elapsed = time.perf_counter() - started
     return {
         "seed": seed,
-        "outcome": "win" if current.won else "loss" if current.lost else "ongoing",
+        "outcome": current.status.value,
         "stop_reason": "terminal" if current.done else "max_turns",
         "score": current.score,
         "score_delta": current.score - initial.score,
-        "food_collected": initial.food_remaining - current.food_remaining,
+        "food_collected": initial.items.food_remaining - current.items.food_remaining,
         "turns": len(decisions),
         "client_elapsed_seconds": elapsed,
         "server_elapsed_seconds": None,

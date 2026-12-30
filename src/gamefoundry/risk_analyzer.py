@@ -55,19 +55,10 @@ def assess_risk(
 ) -> RiskAssessment:
     """Exactly enumerate lethal outcomes for one Pac-Man/ghost turn cycle."""
 
-    if observation.ghost_policy != "RandomGhost":
+    if observation.rules.ghost_policy != "RandomGhost":
         raise ValueError(
-            f"Unsupported ghost policy: {observation.ghost_policy}"
+            f"Unsupported ghost policy: {observation.rules.ghost_policy}"
         )
-
-    ghost_count = len(observation.ghost_positions)
-    if not (
-        len(observation.ghost_directions)
-        == len(observation.ghost_scared_timers)
-        == len(observation.ghost_start_positions)
-        == ghost_count
-    ):
-        raise ValueError("Ghost position, direction, timer, and start arrays must align.")
 
     if observation.done:
         return RiskAssessment(
@@ -75,28 +66,22 @@ def assess_risk(
             observed_version=observation.version,
             horizon_turns=1,
             candidates=[],
-            ghost_policy=observation.ghost_policy,
+            ghost_policy=observation.rules.ghost_policy,
             assumptions=_assumptions(),
         )
 
-    player_x, player_y = observation.player_position
+    player_x, player_y = observation.player.position
     if not _is_grid_aligned((player_x, player_y)):
         raise ValueError("Risk analysis requires a grid-aligned Pac-Man position.")
 
     walls = set(board_map.wall_positions)
     ghosts = tuple(
-        _Ghost(position, direction, timer, start)
-        for position, direction, timer, start in zip(
-            observation.ghost_positions,
-            observation.ghost_directions,
-            observation.ghost_scared_timers,
-            observation.ghost_start_positions,
-            strict=True,
-        )
+        _Ghost(ghost.position, ghost.direction, ghost.scared_timer, ghost.start_position)
+        for ghost in observation.ghosts
     )
 
     candidates: list[ActionRisk] = []
-    for action in observation.legal_actions:
+    for action in observation.player.legal_actions:
         result = _assess_action(
             action=action,
             observation=observation,
@@ -118,7 +103,7 @@ def assess_risk(
         observed_version=observation.version,
         horizon_turns=1,
         candidates=candidates,
-        ghost_policy=observation.ghost_policy,
+        ghost_policy=observation.rules.ghost_policy,
         assumptions=_assumptions(),
     )
 
@@ -133,19 +118,19 @@ def _assess_action(
 ) -> _Outcomes:
     dx, dy = ACTION_DELTAS[action]
     player_position = (
-        observation.player_position[0] + dx,
-        observation.player_position[1] + dy,
+        observation.player.position[0] + dx,
+        observation.player.position[1] + dy,
     )
     if not _is_open(player_position, board_map, walls):
         raise ValueError(f"Legal Pac-Man action {action.value} points into a wall.")
 
     ghosts = initial_ghosts
-    if player_position in observation.capsule_positions:
+    if player_position in observation.items.capsule_positions:
         ghosts = tuple(
             _Ghost(
                 ghost.position,
                 ghost.direction,
-                observation.scared_time_duration,
+                observation.rules.scared_time_duration,
                 ghost.start_position,
             )
             for ghost in ghosts
@@ -153,15 +138,15 @@ def _assess_action(
 
     # Berkeley stops ghost turns if Pac-Man consumes the last remaining food.
     if (
-        observation.food_remaining == 1
-        and player_position in observation.food_positions
+        observation.items.food_remaining == 1
+        and player_position in observation.items.food_positions
     ):
         return _Outcomes(0.0, 1, 0)
 
     ghosts, immediate_death = _resolve_player_move_collision(
         player_position,
         ghosts,
-        observation.collision_tolerance,
+        observation.rules.collision_tolerance,
     )
     if immediate_death:
         return _Outcomes(1.0, 1, 1)
@@ -172,7 +157,7 @@ def _assess_action(
         ghosts=ghosts,
         board_map=board_map,
         walls=walls,
-        collision_tolerance=observation.collision_tolerance,
+        collision_tolerance=observation.rules.collision_tolerance,
     )
 
 

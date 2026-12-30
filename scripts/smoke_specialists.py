@@ -61,10 +61,10 @@ async def main() -> None:
     assert risks.game_id == request.observation.game_id
     assert risks.observed_version == request.observation.version
     assert {candidate.action for candidate in risks.candidates} == set(
-        request.observation.legal_actions
+        request.observation.player.legal_actions
     )
     assert all(
-        candidate.first_action in request.observation.legal_actions
+        candidate.first_action in request.observation.player.legal_actions
         for candidate in routes.candidates
     )
 

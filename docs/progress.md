@@ -158,3 +158,24 @@ Status: Implemented and pure-unit-tested; target runtime acceptance pending.
 - Next: run all tests and MCP/A2A smoke scripts on the locked Python 3.13
   environment, then benchmark before further optimization. This change is
   tracked by the commit containing this progress entry (parent `5f0ecb2`).
+
+## 2026-12-30 — Nested game observation contract
+
+Status: Implemented and pure-unit-tested; target integration pending.
+
+- Composed `PlayerObservation`, per-ghost `GhostObservation`, `BoardItems`,
+  and `GameRules` inside the immutable `GameObservation` contract.
+- Replaced parallel ghost arrays with ordered ghost records; incomplete records
+  are rejected by Pydantic. Derived food count from positions, replaced three
+  terminal booleans with `GameStatus`, and kept `done` as a derived Python
+  property. The MCP/A2A observation JSON shape changes intentionally.
+- Migrated all known producers/consumers, direct benchmark, and smoke scripts.
+  The route/risk decision algorithms retain their existing semantics.
+- 25/25 pure tests passed with Python 3.12.16 and Pydantic 2.13.4; source
+  compilation passed. The refactor adds four observation tests and replaces
+  the parallel-array alignment fixture with an incomplete-record validation
+  fixture. No HTTP runtime verification or benchmark measurement yet.
+- Next: restart all MCP/A2A services and clients with matching contracts, then
+  rerun the locked Python 3.13 tests and integration smoke scripts. Static
+  rule/topology cache references and cross-lifecycle action checks remain deferred.
+  Base commit: `2fd7850`.

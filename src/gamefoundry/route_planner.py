@@ -30,19 +30,19 @@ def plan_routes(
 ) -> RouteAssessment:
     """Find one shortest route to reachable food for each legal first move."""
 
-    player_x, player_y = observation.player_position
+    player_x, player_y = observation.player.position
     if not player_x.is_integer() or not player_y.is_integer():
         raise ValueError("Route planning requires a grid-aligned player position.")
 
     start = (int(player_x), int(player_y))
     walls = set(board_map.wall_positions)
-    foods = set(observation.food_positions)
+    foods = set(observation.items.food_positions)
 
     if not _is_open(start, board_map, walls):
         raise ValueError("Player position is outside the open board topology.")
 
     candidates: list[RouteCandidate] = []
-    for action in observation.legal_actions:
+    for action in observation.player.legal_actions:
         if action == Action.STOP:
             continue
 

@@ -14,6 +14,7 @@ from gamefoundry.contracts import (
     BoardMap,
     ExecutionMode,
     GameObservation,
+    GameStatus,
     MissionObjective,
     MissionReport,
     MissionSnapshot,
@@ -531,7 +532,7 @@ async def run_mission(
                 MissionSnapshot(
                     version=initial.version,
                     score=initial.score,
-                    food_remaining=initial.food_remaining,
+                    food_remaining=initial.items.food_remaining,
                 )
                 if initial is not None
                 else None
@@ -540,7 +541,7 @@ async def run_mission(
                 MissionSnapshot(
                     version=current.version,
                     score=current.score,
-                    food_remaining=current.food_remaining,
+                    food_remaining=current.items.food_remaining,
                 )
                 if current is not None
                 else None
@@ -569,10 +570,8 @@ def _outcome(
 ) -> Literal["win", "loss", "ongoing", "unknown"]:
     if observation is None:
         return "unknown"
-    if observation.won:
+    if observation.status == GameStatus.WIN:
         return "win"
-    if observation.lost:
+    if observation.status == GameStatus.LOSS:
         return "loss"
-    if observation.done:
-        return "unknown"
     return "ongoing"

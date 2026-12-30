@@ -17,10 +17,10 @@ async def call_tool(client: Client, name: str, arguments: dict) -> dict:
 async def main() -> None:
     async with Client(str(settings.mcp_server_url)) as client:
         before = await call_tool(client, "get_game_state", {})
-        assert before["food_remaining"] == 1
-        assert before["ghost_positions"] == []
-        assert "East" in before["legal_actions"]
-        assert "North" not in before["legal_actions"]
+        assert len(before["items"]["food_positions"]) == 1
+        assert before["ghosts"] == []
+        assert "East" in before["player"]["legal_actions"]
+        assert "North" not in before["player"]["legal_actions"]
 
         invalid = await client.call_tool(
             "apply_action",
@@ -51,7 +51,7 @@ async def main() -> None:
         assert receipt == duplicate == lookup
         assert receipt["new_version"] == before["version"] + 1
         assert after == receipt["observation"]
-        assert after["done"] and after["won"] and not after["lost"]
+        assert after["status"] == "win"
 
         terminal_action = await client.call_tool(
             "apply_action",
