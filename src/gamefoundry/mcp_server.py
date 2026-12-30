@@ -1,5 +1,6 @@
 import random
 import sys
+from functools import cache
 from threading import Lock
 from typing import cast
 from uuid import uuid4
@@ -77,13 +78,15 @@ def observe(game_state: GameState) -> GameObservation:
     )
 
 
+@cache
 def board_map() -> BoardMap:
+    """Construct and cache the immutable board topology."""
     walls = layout.walls
     return BoardMap(
         layout_id=settings.layout.removesuffix(".lay"),
         width=walls.width,
         height=walls.height,
-        wall_positions=walls.asList(),
+        wall_positions=tuple(walls.asList()),
     )
 
 

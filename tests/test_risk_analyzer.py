@@ -44,7 +44,7 @@ def open_board() -> BoardMap:
         layout_id="risk-fixture",
         width=5,
         height=5,
-        wall_positions=[],
+        wall_positions=(),
     )
 
 

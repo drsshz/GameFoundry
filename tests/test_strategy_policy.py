@@ -96,7 +96,7 @@ def make_board() -> BoardMap:
         layout_id="policy-fixture",
         width=4,
         height=4,
-        wall_positions=[],
+        wall_positions=(),
     )
 
 

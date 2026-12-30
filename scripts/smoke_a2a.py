@@ -55,10 +55,10 @@ async def main() -> None:
         raise RuntimeError("Strategy returned no mission-report artifact.")
     assert task_state == TaskState.TASK_STATE_COMPLETED
     assert report.mission_id == mission.mission_id
-    assert report.route_agent_calls >= 1
-    assert report.risk_agent_calls >= 1
-    assert report.turns_completed == 1
-    assert report.mcp_actions == 1
+    assert report.metrics.calls.route_agent_calls >= 1
+    assert report.metrics.calls.risk_agent_calls >= 1
+    assert report.progress.turns_completed == 1
+    assert report.metrics.calls.mcp_actions == 1
     print(json.dumps(report.model_dump(mode="json"), indent=2))
     print("PASS: one bounded A2A mission delegated and committed through MCP.")
 

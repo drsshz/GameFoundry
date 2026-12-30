@@ -1,7 +1,7 @@
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 
 class Action(StrEnum):
@@ -68,7 +68,7 @@ class BoardMap(BaseModel):
     layout_id: str
     width: int
     height: int
-    wall_positions: list[tuple[int, int]]
+    wall_positions: tuple[tuple[int, int], ...]
 
 
 class ActionReceipt(BaseModel):
@@ -146,6 +146,58 @@ class TurnDecision(BaseModel):
     decision_latency_ms: float = Field(ge=0.0)
 
 
+class MissionSnapshot(BaseModel):
+    version: int = Field(ge=0)
+    score: float
+    food_remaining: int = Field(ge=0)
+
+
+class MissionProgress(BaseModel):
+    initial: MissionSnapshot | None
+    final: MissionSnapshot | None
+    turns_completed: int = Field(ge=0)
+
+    @computed_field
+    @property
+    def score_delta(self) -> float | None:
+        if self.initial is None or self.final is None:
+            return None
+        return self.final.score - self.initial.score
+
+    @computed_field
+    @property
+    def food_collected(self) -> int | None:
+        if self.initial is None or self.final is None:
+            return None
+        return self.initial.food_remaining - self.final.food_remaining
+
+
+class MissionCallMetrics(BaseModel):
+    mcp_reads: int = Field(ge=0)
+    mcp_actions: int = Field(ge=0)
+    receipt_lookups: int = Field(ge=0)
+    route_agent_calls: int = Field(ge=0)
+    risk_agent_calls: int = Field(ge=0)
+
+    @computed_field
+    @property
+    def call_count(self) -> int:
+        # Receipt lookups are already included in MCP reads.
+        return (
+            self.mcp_reads
+            + self.mcp_actions
+            + self.route_agent_calls
+            + self.risk_agent_calls
+        )
+
+
+class MissionExecutionMetrics(BaseModel):
+    calls: MissionCallMetrics
+    stale_conflicts: int = Field(ge=0)
+    invalid_actions: int = Field(ge=0)
+    elapsed_seconds: float = Field(ge=0.0)
+
+
 class MissionReport(BaseModel):
     mission_id: str
     game_id: str
@@ -153,23 +205,7 @@ class MissionReport(BaseModel):
     execution_mode: ExecutionMode
     stop_reason: MissionStopReason
     outcome: Literal["win", "loss", "ongoing", "unknown"]
-    initial_version: int | None
-    final_version: int | None
-    initial_score: float | None
-    final_score: float | None
-    score_delta: float | None
-    initial_food_remaining: int | None
-    final_food_remaining: int | None
-    food_collected: int | None
-    turns_completed: int = Field(ge=0)
-    call_count: int = Field(ge=0)
-    mcp_reads: int = Field(ge=0)
-    mcp_actions: int = Field(ge=0)
-    receipt_lookups: int = Field(ge=0)
-    stale_conflicts: int = Field(ge=0)
-    invalid_actions: int = Field(ge=0)
-    route_agent_calls: int = Field(ge=0)
-    risk_agent_calls: int = Field(ge=0)
-    elapsed_seconds: float = Field(ge=0.0)
+    progress: MissionProgress
+    metrics: MissionExecutionMetrics
     decisions: list[TurnDecision]
     failures: list[str]

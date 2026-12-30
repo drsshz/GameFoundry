@@ -16,6 +16,10 @@ from gamefoundry.contracts import (
     GameObservation,
     MissionObjective,
     MissionReport,
+    MissionSnapshot,
+    MissionProgress,
+    MissionCallMetrics,
+    MissionExecutionMetrics,
     MissionRequest,
     MissionStopReason,
     RiskAnalysisRequest,
@@ -522,28 +526,39 @@ async def run_mission(
         execution_mode=request.execution_mode,
         stop_reason=stop_reason,
         outcome=_outcome(current),
-        initial_version=initial.version if initial else None,
-        final_version=current.version if current else None,
-        initial_score=initial.score if initial else None,
-        final_score=current.score if current else None,
-        score_delta=(current.score - initial.score) if initial and current else None,
-        initial_food_remaining=(initial.food_remaining if initial else None),
-        final_food_remaining=(current.food_remaining if current else None),
-        food_collected=(
-            initial.food_remaining - current.food_remaining
-            if initial and current
-            else None
+        progress=MissionProgress(
+            initial=(
+                MissionSnapshot(
+                    version=initial.version,
+                    score=initial.score,
+                    food_remaining=initial.food_remaining,
+                )
+                if initial is not None
+                else None
+            ),
+            final=(
+                MissionSnapshot(
+                    version=current.version,
+                    score=current.score,
+                    food_remaining=current.food_remaining,
+                )
+                if current is not None
+                else None
+            ),
+            turns_completed=confirmed_turns,
         ),
-        turns_completed=confirmed_turns,
-        call_count=counters["call_count"],
-        mcp_reads=counters["mcp_reads"],
-        mcp_actions=counters["mcp_actions"],
-        receipt_lookups=counters["receipt_lookups"],
-        stale_conflicts=counters["stale_conflicts"],
-        invalid_actions=counters["invalid_actions"],
-        route_agent_calls=counters["route_agent_calls"],
-        risk_agent_calls=counters["risk_agent_calls"],
-        elapsed_seconds=elapsed,
+        metrics=MissionExecutionMetrics(
+            calls=MissionCallMetrics(
+                mcp_reads=counters["mcp_reads"],
+                mcp_actions=counters["mcp_actions"],
+                receipt_lookups=counters["receipt_lookups"],
+                route_agent_calls=counters["route_agent_calls"],
+                risk_agent_calls=counters["risk_agent_calls"],
+            ),
+            stale_conflicts=counters["stale_conflicts"],
+            invalid_actions=counters["invalid_actions"],
+            elapsed_seconds=elapsed,
+        ),
         decisions=decisions,
         failures=failures,
     )

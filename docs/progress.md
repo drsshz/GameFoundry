@@ -128,3 +128,33 @@ deferred until that evidence is available.
 - Commit: `d815d5762daba6222bd1760b6f2f3b4bad86c567` — A2A Strategy Coordinator,
   substantive route/risk specialists, bounded mission handling, smoke scripts,
   and benchmark harness.
+
+## 2026-12-30 — Immutable topology and nested mission reports
+
+Status: Implemented and pure-unit-tested; target runtime acceptance pending.
+
+- MCP constructs the fixed layout topology once with `functools.cache` and
+  returns the cached `BoardMap` directly. Nested wall coordinates are tuples;
+  the JSON wall-position array format is unchanged.
+- `MissionReport` uses composition: `MissionSnapshot`, `MissionProgress`,
+  `MissionCallMetrics`, and `MissionExecutionMetrics`. Derived score/food
+  deltas and call totals are computed, and receipt lookups are not counted
+  twice. All known report consumers and benchmark/smoke scripts are migrated.
+  This is an intentional breaking change to the mission-report JSON shape;
+  restart the services and clients together.
+- Verification: the user supplied a successful cache identity check on macOS
+  Python 3.13.18 (one hit, one miss). The earlier MCP smoke output verified
+  versioned observations, receipt lookup and stale/conflicting commands.
+  These checks predated the final immutable-topology/report refactor.
+- In this workspace, 21/21 pure unit tests passed (15 existing, 4 report,
+  2 topology); source compilation and `uv lock --check --offline` passed.
+  Unit tests used Linux Python 3.12.16 and Pydantic 2.13.4. The Python 3.13.5
+  target environment lacks the project dependencies; no full HTTP smoke,
+  A2A mission or fresh benchmark was run here. No performance gain is claimed.
+- Deferred: specialist-side topology caching and map-reference protocol,
+  network payload/latency comparison, lifecycle checking of `game_id` in
+  `apply_action`, Phase 8 Ollama integration. Keep `game_id` in current
+  contracts; no multi-game support was added.
+- Next: run all tests and MCP/A2A smoke scripts on the locked Python 3.13
+  environment, then benchmark before further optimization. This change is
+  tracked by the commit containing this progress entry (parent `5f0ecb2`).

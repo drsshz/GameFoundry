@@ -44,7 +44,7 @@ class RoutePlannerTests(unittest.TestCase):
             layout_id="open-fixture",
             width=5,
             height=5,
-            wall_positions=[],
+            wall_positions=(),
         )
 
         assessment = plan_routes(observation, board_map)
@@ -69,7 +69,7 @@ class RoutePlannerTests(unittest.TestCase):
             layout_id="detour-fixture",
             width=5,
             height=3,
-            wall_positions=[(2, 1)],
+            wall_positions=((2, 1),),
         )
 
         assessment = plan_routes(observation, board_map)
@@ -90,7 +90,7 @@ class RoutePlannerTests(unittest.TestCase):
             layout_id="split-fixture",
             width=5,
             height=3,
-            wall_positions=[(2, 0), (2, 1), (2, 2)],
+            wall_positions=((2, 0), (2, 1), (2, 2)),
         )
 
         assessment = plan_routes(observation, board_map)
@@ -107,7 +107,7 @@ class RoutePlannerTests(unittest.TestCase):
             layout_id="fractional-fixture",
             width=5,
             height=3,
-            wall_positions=[],
+            wall_positions=(),
         )
 
         with self.assertRaisesRegex(ValueError, "grid-aligned"):
