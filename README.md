@@ -40,7 +40,46 @@ Cancelling the loop stops new actions, but an in-flight local HTTP model call
 may finish in the background before Python exits. No win-rate improvement is
 assumed or measured yet.
 
-## Watch the game live
+## Watch using the bundled CS188 graphics UI (recommended)
+
+The existing UC Berkeley CS188 graphics display is reused directly from the
+user's local `vendor/pacman` installation; no game assets are bundled or
+redistributed by GameFoundry. Start a fresh MCP process with its native UI:
+
+```bash
+GAMEFOUNDRY_LAYOUT=smallClassic GAMEFOUNDRY_GHOST_SEED=42 \
+  uv run python -m gamefoundry.mcp_server --gui
+```
+
+The Tk window runs on the main thread; MCP serves requests in a daemon thread.
+Committed player and individual ghost transitions are forwarded to the existing
+display in order. With the window open, run an agent in a second terminal:
+
+```bash
+uv run python -m gamefoundry.llm_agent \
+  --model qwen3:4b --objective "Collect food while avoiding ghosts" \
+  --max-turns 100
+```
+
+Use a model already installed in local Ollama. In the Qwen3 request, thinking
+is disabled to keep structured responses bounded. The native UI requires a
+working local Tkinter installation (check with `uv run python -m tkinter`).
+Stop the agent before closing the GUI; closing the window terminates the
+in-memory game and its background server. Omit `--gui` for headless operation.
+If using a non-default MCP port, set the same `GAMEFOUNDRY_MCP_SERVER_URL` in
+both terminals.
+
+The agent now supplies compact candidate facts, including next position,
+immediate food, short route preview, one-turn risk and visits since the last
+food. If any zero-modeled-risk moves exist, only those are eligible; after
+two turns without food, least-visited eligible cells are preferred. If all
+moves are risky, all remain available. This is a bounded action guardrail,
+not a proof of safety or of eventual victory. The model still selects an
+allowed move; invalid or blocked choices stop before mutation. The old
+unrestricted Mistral run is not a matched baseline for a new model plus
+guardrail combination.
+
+## Optional browser spectator
 
 Keep the MCP server running and start the read-only local spectator in another
 terminal:

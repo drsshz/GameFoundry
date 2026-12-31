@@ -260,3 +260,48 @@ still pending. Base: `caab6fbf57a17e26b3dfa41334b6cf03a49749ad`.
 - Next: open the spectator at http://127.0.0.1:8765 and run a fresh bounded
   episode. Inspect the oscillation visually; route/risk goal improvements
   and a reproducible comparative benchmark remain separate pending work.
+
+## 2026-12-31 — Native graphics adapter and bounded anti-oscillation guardrail
+
+Status: Implemented and unit-tested; actual Mac native display and new live
+LLM gameplay still pending. Base: `2d7cae79983871872bad76349b5573731dcc091e`.
+
+- Reuse the locally supplied UC Berkeley CS188 graphics display (no vendor
+  files are redistributed). `mcp_server --gui` initializes Tk on the main
+  thread and runs the existing blocking MCP server in a daemon thread.
+  Capture independent state-data frames after each engine submove; enqueue
+  them only after the turn receipt is committed. Duplicate commands do not
+  produce duplicate frames. Headless behavior remains the default. Closing
+  the native window exits the in-memory server; no graceful SDK shutdown
+  handle or durable game receipts are implemented. The queue retains every
+  frame and is intended for bounded local LLM gameplay, not high-rate clients.
+- Address observed Mistral oscillation: pass compact computed candidate
+  evidence (next position, immediate food, route preview, visits since food,
+  exact one-turn risk) instead of the full wall/food arrays. Supply an explicit
+  ghost is_scared flag. When zero-modeled-risk moves exist, restrict selection
+  to those; after two no-food turns, restrict to lowest-visit eligible cells.
+  If all moves carry risk, preserve all choices. Keep necessary backtracking
+  possible. The constrained schema and post-model guardrail both enforce the
+  allowed set. Invalid/blocked actions stop without automatic fallback.
+  This changes agent policy and is not LLM-only gameplay. It cannot guarantee
+  a win, global optimality, or long-term avoidance of ghosts.
+- Qwen3 receives `think=false` for bounded structured replies; use the
+  already-installed qwen3:4b as the next live smoke model. Do not claim
+  superiority to Mistral without matched evaluation. Reverse BFS remains
+  separate; the existing planner is reused unchanged.
+- 47/47 unit/local HTTP tests passed on Linux Python 3.12.16; source
+  compilation and diff checks passed. Added 7 tests for frame fidelity/order,
+  main-thread rendering with a fake display, blocked risk mutation, stall
+  handling, necessary backtracking, all-risk alternatives, and Qwen3 schema.
+- Additional direct engine checks used the user's local CS188 engine with
+  MCP registration stubbed (the installed SDK is not the project's pinned
+  version). One real engine action forwarded frames with agent indices
+  [0, 1, 2], score 9, version 1; replaying the command added no frames.
+  In a separate seed-42 headless regression, nine East moves then West/East
+  produced position (18, 1) and two no-food moves. North reached food at
+  (18, 2) with modeled risk 0 and zero visits; the guardrail allowed North
+  only instead of repeating West or Stop. This is a deterministic engine
+  fixture, not a measured live model result.
+- Next: verify Tkinter and the actual pinned MCP server on the user's Mac.
+  Run a fresh seed-42 episode with Qwen3, inspect the native UI, and compare
+  food/score/turns/latency against matched Mistral and deterministic baselines.

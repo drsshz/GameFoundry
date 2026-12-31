@@ -1,13 +1,14 @@
 import io
 import json
 import unittest
+from collections import Counter
 from unittest.mock import patch
 
 from gamefoundry.contracts import (
     Action, ActionReceipt, BoardItems, BoardMap, GameObservation,
-    GameRules, GameStatus, PlayerObservation,
+    GameRules, GameStatus, GhostObservation, PlayerObservation,
 )
-from gamefoundry.llm_agent import MoveChoice, _ollama_choice, play_game
+from gamefoundry.llm_agent import MoveChoice, _ollama_choice, build_evidence, play_game
 
 
 BOARD = BoardMap(layout_id="synthetic", width=5, height=5, wall_positions=())
@@ -153,6 +154,62 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(game.calls), 1)
 
 
+class GuardrailTests(unittest.IsolatedAsyncioTestCase):
+    def test_repeated_cell_excluded_when_stalled_and_safe_alternative_exists(self):
+        obs = observation().model_copy(update={
+            "items": BoardItems(food_positions=((3, 1),), capsule_positions=()),
+        })
+        evidence = build_evidence(
+            obs, BOARD, "Win", [], Counter({(1, 1): 3, (2, 1): 3}), 2
+        )
+        self.assertEqual(evidence["allowed_actions"], ["North"])
+        by_action = {c["action"]: c for c in evidence["candidates"]}
+        self.assertEqual(by_action["East"]["next_position"], (2, 1))
+        self.assertEqual(by_action["East"]["visits_since_food"], 3)
+        self.assertFalse(by_action["East"]["collects_food_now"])
+
+    def test_necessary_backtrack_is_not_banned(self):
+        obs = observation().model_copy(update={
+            "player": PlayerObservation(
+                position=(1, 1), direction=Action.WEST, legal_actions=(Action.EAST,)
+            ),
+        })
+        evidence = build_evidence(
+            obs, BOARD, "Win", [], Counter({(1, 1): 2, (2, 1): 5}), 4
+        )
+        self.assertEqual(evidence["allowed_actions"], ["East"])
+
+    async def test_risky_choice_is_blocked_before_mutation(self):
+        game = FakeGame()
+        game.state = game.state.model_copy(update={
+            "ghosts": (GhostObservation(
+                position=(2, 1), start_position=(2, 1),
+                direction=Action.WEST, scared_timer=0,
+            ),),
+            "items": BoardItems(food_positions=((3, 1),), capsule_positions=()),
+        })
+
+        async def choose(evidence):
+            self.assertNotIn("East", evidence["allowed_actions"])
+            self.assertFalse(evidence["observation"]["ghosts"][0]["is_scared"])
+            return MoveChoice(action=Action.EAST, reason="Risky move.")
+
+        with self.assertRaisesRegex(ValueError, "guardrail-blocked"):
+            await play_game(game.call, choose, objective="Win")
+        self.assertEqual([name for name, _ in game.calls], ["get_game_state", "get_board_map"])
+
+    def test_does_not_remove_every_action_when_all_have_risk(self):
+        obs = observation()
+        with patch("gamefoundry.llm_agent.assess_risk") as risk:
+            from types import SimpleNamespace
+            risk.return_value.candidates = [
+                SimpleNamespace(action=action, death_probability=0.5)
+                for action in obs.player.legal_actions
+            ]
+            evidence = build_evidence(obs, BOARD, "Win", [], Counter({(1, 1): 9}), 5)
+        self.assertEqual(evidence["allowed_actions"], ["East", "North", "Stop"])
+
+
 class OllamaTests(unittest.TestCase):
     @patch("gamefoundry.llm_agent.build_opener")
     def test_structured_local_request(self, build_opener):
@@ -169,6 +226,22 @@ class OllamaTests(unittest.TestCase):
         self.assertEqual(payload["format"]["properties"]["action"]["enum"], ["North"])
         self.assertFalse(payload["stream"])
         self.assertEqual(choice.action, Action.NORTH)
+
+    @patch("gamefoundry.llm_agent.build_opener")
+    def test_qwen_schema_uses_allowed_actions_and_disables_thinking(self, build_opener):
+        build_opener.return_value.open.return_value = io.BytesIO(
+            json.dumps({
+                "done": True,
+                "message": {"content": '{"action":"North","reason":"Explore"}'},
+            }).encode()
+        )
+        _ollama_choice("qwen3:4b", {
+            "candidates": [{"action": "North"}, {"action": "East"}],
+            "allowed_actions": ["North"],
+        })
+        payload = json.loads(build_opener.return_value.open.call_args.args[0].data)
+        self.assertEqual(payload["format"]["properties"]["action"]["enum"], ["North"])
+        self.assertIs(payload["think"], False)
 
     @patch("gamefoundry.llm_agent.build_opener")
     def test_invalid_model_output_rejected(self, build_opener):

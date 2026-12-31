@@ -1,3 +1,4 @@
+import argparse
 import random
 import sys
 from functools import cache
@@ -20,6 +21,7 @@ from gamefoundry.contracts import (
     GameStatus,
 )
 from gamefoundry.settings import settings
+from gamefoundry.native_gui import DisplayFrames, run_native_gui
 
 
 # Berkeley modules use top-level imports such as "from game import ...".
@@ -51,6 +53,7 @@ state: GameState = GameState()
 state.initialize(layout, layout.getNumGhosts())
 game_id = str(uuid4())
 state_version = 0
+display_frames: DisplayFrames | None = None
 command_payloads: dict[str, tuple[Action, int]] = {}
 command_receipts: dict[str, ActionReceipt] = {}
 
@@ -160,7 +163,10 @@ def apply_action(
                 f"Legal actions: {legal_actions}"
             )
 
+        frames = []
         next_state = state.generateSuccessor(0, action.value)
+        if display_frames is not None:
+            frames.append(display_frames.capture(next_state.data))
 
         for ghost_index in range(1, next_state.getNumAgents()):
             if next_state.isWin() or next_state.isLose():
@@ -172,6 +178,8 @@ def apply_action(
                 ghost_index,
                 ghost_action,
             )
+            if display_frames is not None:
+                frames.append(display_frames.capture(next_state.data))
 
         previous_version = state_version
         state = next_state
@@ -186,6 +194,8 @@ def apply_action(
         )
         command_payloads[normalized_command_id] = (action, expected_version)
         command_receipts[normalized_command_id] = receipt
+        if display_frames is not None:
+            display_frames.publish(frames)
         return receipt
 
 
@@ -200,14 +210,29 @@ def get_action_receipt(command_id: str) -> ActionReceipt:
         return receipt
 
 
-if __name__ == "__main__":
+def main() -> None:
+    global display_frames
+    parser = argparse.ArgumentParser(description="GameFoundry MCP server")
+    parser.add_argument("--gui", action="store_true", help="Use the local Berkeley graphics UI")
+    args = parser.parse_args()
     url = urlsplit(str(settings.mcp_server_url))
 
     if url.hostname is None:
         raise ValueError("MCP server URL must include a hostname")
 
-    mcp.run(
-        transport="streamable-http",
-        host=url.hostname,
-        port=url.port or 8000,
-    )
+    def serve() -> None:
+        mcp.run(
+            transport="streamable-http",
+            host=url.hostname,
+            port=url.port or 8000,
+        )
+
+    if args.gui:
+        display_frames = DisplayFrames()
+        run_native_gui(state.data, display_frames, serve)
+    else:
+        serve()
+
+
+if __name__ == "__main__":
+    main()
