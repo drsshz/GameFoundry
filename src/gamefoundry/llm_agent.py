@@ -109,10 +109,10 @@ async def play_game(
     choose_move: ChooseMove,
     *,
     objective: str,
-    max_turns: int = 25,
+    max_turns: int | None = None,
 ) -> GameObservation:
-    """Observe, decide, act, observe. Never retry an uncertain mutation."""
-    if max_turns < 1:
+    """Play until a terminal state, unless an explicit turn cap is requested."""
+    if max_turns is not None and max_turns < 1:
         raise ValueError("max_turns must be positive.")
 
     observation = GameObservation.model_validate(
@@ -125,11 +125,11 @@ async def play_game(
     recent_moves: deque[dict[str, Any]] = deque(maxlen=8)
     visits: Counter[tuple[int, int]] = Counter({tuple(map(int, observation.player.position)): 1})
     stalled_turns = 0
+    turns_completed = 0
 
-    for _ in range(max_turns):
-        if observation.done:
-            break
-
+    while not observation.done and (
+        max_turns is None or turns_completed < max_turns
+    ):
         evidence = build_evidence(
             observation, board, objective, list(recent_moves), visits, stalled_turns
         )
@@ -193,6 +193,7 @@ async def play_game(
             }
         )
         observation = receipt.observation
+        turns_completed += 1
 
     return observation
 
@@ -250,7 +251,12 @@ def _ollama_choice(model: str, evidence: dict[str, Any]) -> MoveChoice:
     return MoveChoice.model_validate_json(result["message"]["content"])
 
 
-async def run(model: str, objective: str, max_turns: int, deadline: float) -> None:
+async def run(
+    model: str,
+    objective: str,
+    max_turns: int | None = None,
+    deadline: float | None = None,
+) -> None:
     # Preserve the SDK API already used by the repository's MCP smoke scripts.
     from mcp import Client
     from gamefoundry.settings import settings
@@ -261,7 +267,9 @@ async def run(model: str, objective: str, max_turns: int, deadline: float) -> No
     async with asyncio.timeout(deadline):
         async with Client(str(settings.mcp_server_url)) as client:
             async def call_tool(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-                result = await client.call_tool(name, arguments)
+                # Bound each operation even when the overall game is uncapped.
+                async with asyncio.timeout(30):
+                    result = await client.call_tool(name, arguments)
                 if result.is_error or not isinstance(result.structured_content, dict):
                     raise RuntimeError(f"MCP tool failed: {name}")
                 return result.structured_content
@@ -280,13 +288,21 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True, help="Name of an installed local Ollama model")
     parser.add_argument("--objective", default="Win the game by collecting food while surviving.")
-    parser.add_argument("--max-turns", type=int, default=25)
-    parser.add_argument("--deadline-seconds", type=float, default=600)
+    parser.add_argument(
+        "--max-turns", type=int, default=None,
+        help="Optional turn cap for experiments (default: play until win/loss)",
+    )
+    parser.add_argument(
+        "--deadline-seconds", type=float, default=None,
+        help="Optional total mission deadline (default: none)",
+    )
     args = parser.parse_args()
     if not args.model.strip() or "cloud" in args.model.lower():
         parser.error("Use a locally installed, non-cloud Ollama model.")
-    if not 1 <= args.max_turns <= 1000 or not 0 < args.deadline_seconds <= 3600:
-        parser.error("Use 1–1000 turns and a deadline of 0–3600 seconds.")
+    if args.max_turns is not None and not 1 <= args.max_turns <= 1000:
+        parser.error("An explicit turn cap must be 1–1000.")
+    if args.deadline_seconds is not None and not 0 < args.deadline_seconds <= 3600:
+        parser.error("An explicit deadline must be greater than zero and at most 3600 seconds.")
     asyncio.run(run(args.model, args.objective, args.max_turns, args.deadline_seconds))
 
 

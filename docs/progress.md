@@ -340,3 +340,25 @@ on the target Mac remains pending. Base: `e0d5de0272fddc6da10108c7969aac3e5e5306
 - Next: verify native animation and window size on Mac, then run
   originalClassic with a bounded 600-turn/1200-second mission if desired.
   Reproducible matched evaluation and latency breakdown remain pending.
+
+## 2026-12-31 — Uncapped normal gameplay
+
+Status: Implemented and unit-tested; next live full-board episode pending.
+Base: `980961b06ef4dfb2fd4399637f2fe25bfd86562d`.
+
+- Normal LLM gameplay no longer imposes a default turn cap or mission
+  deadline; loop until the engine reports win/loss. User interruption,
+  invalid output, communication failure and ambiguous actions still stop
+  rather than silently retrying. Explicit --max-turns and
+  --deadline-seconds remain available for bounded experiments.
+- Each MCP call has a separate 30-second timeout; the local Ollama HTTP
+  timeout stays 120 seconds. Unlimited turns do not mean unlimited
+  individual network wait or guaranteed termination. If the agent does not
+  reach a terminal state, interrupt manually. The server still retains
+  in-memory action receipts for the entire game, so very long runs use
+  increasing receipt storage; no change to receipt retention semantics.
+- 53/53 unit/local HTTP tests passed on Linux Python 3.12.16; source
+  compilation and diff checks passed. Added a 30-turn fixture that exceeds
+  the former 25-turn default, loss termination, and CLI defaults test.
+  The explicit one-turn limit test continues to pass. No new live inference
+  or full-board outcome was measured.

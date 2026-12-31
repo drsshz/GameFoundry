@@ -20,8 +20,7 @@ of a locally installed, non-cloud model from `ollama list`:
 ollama list
 uv run python -m gamefoundry.llm_agent \
   --model YOUR_LOCAL_MODEL \
-  --objective "Win by collecting food while surviving." \
-  --max-turns 25
+  --objective "Win by collecting food while surviving."
 ```
 
 Replace `YOUR_LOCAL_MODEL` with that exact model name. The agent does not pull
@@ -33,8 +32,11 @@ once; the last eight committed moves are included to help avoid oscillation.
 The existing route and one-turn risk algorithms are called locally.
 
 Only one player should control the MCP process during a run; restart the game
-server for a fresh episode. The loop stops at terminal state, turn limit,
-deadline, or an error. On an unconfirmed action, inspect its printed command
+server for a fresh episode. By default the loop runs until win/loss, user
+interrupt or an error. Optional `--max-turns` and `--deadline-seconds` are
+only for explicitly bounded experiments. Each MCP tool call still has a
+30-second timeout, and Ollama requests retain their 120-second HTTP timeout.
+On an unconfirmed action, inspect its printed command
 ID with MCP `get_action_receipt`; there is no automatic mutation retry.
 Cancelling the loop stops new actions, but an in-flight local HTTP model call
 may finish in the background before Python exits. No win-rate improvement is
@@ -57,8 +59,7 @@ display in order. With the window open, run an agent in a second terminal:
 
 ```bash
 uv run python -m gamefoundry.llm_agent \
-  --model qwen3:4b --objective "Collect food while avoiding ghosts" \
-  --max-turns 100
+  --model qwen3:4b --objective "Collect food while avoiding ghosts"
 ```
 
 Use a model already installed in local Ollama. In the Qwen3 request, thinking
@@ -76,9 +77,10 @@ GAMEFOUNDRY_LAYOUT=originalClassic GAMEFOUNDRY_GHOST_SEED=42 \
   uv run python -m gamefoundry.mcp_server --gui --zoom 1.0 --frame-time 0.4
 ```
 
-The original board is 28 x 27 with 229 food pellets and four ghosts, so a
-100-turn limit cannot finish it from a fresh start. Try `--max-turns 600
---deadline-seconds 1200` for the agent, without assuming victory. To keep the
+The original board is 28 x 27 with 229 food pellets and four ghosts. The agent
+runs without a default turn cap or total deadline, so it can play until
+win/loss even on the full board. This does not guarantee eventual victory.
+Use explicit limits when collecting comparable benchmark samples. To keep the
 small layout but enlarge the window, use `--zoom 2` instead. Reduce zoom if
 the window does not fit the screen. The default 0.4-second player animation
 uses approximately 30 interpolation samples per second on the existing

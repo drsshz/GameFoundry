@@ -2,13 +2,13 @@ import io
 import json
 import unittest
 from collections import Counter
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from gamefoundry.contracts import (
     Action, ActionReceipt, BoardItems, BoardMap, GameObservation,
     GameRules, GameStatus, GhostObservation, PlayerObservation,
 )
-from gamefoundry.llm_agent import MoveChoice, _ollama_choice, build_evidence, play_game
+from gamefoundry.llm_agent import MoveChoice, _ollama_choice, build_evidence, main, play_game
 
 
 BOARD = BoardMap(layout_id="synthetic", width=5, height=5, wall_positions=())
@@ -152,6 +152,88 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         result = await play_game(game.call, choose, objective="Win")
         self.assertEqual(result.status, GameStatus.WIN)
         self.assertEqual(len(game.calls), 1)
+
+
+class UncappedGameplayTests(unittest.IsolatedAsyncioTestCase):
+    async def test_default_runs_past_old_limit_until_win(self):
+        target = 30
+        board = BoardMap(layout_id="long-fixture", width=target + 2, height=3, wall_positions=())
+        version = 0
+
+        def current():
+            return observation().model_copy(update={
+                "version": version,
+                "player": PlayerObservation(
+                    position=(1 + version, 1),
+                    direction=Action.EAST,
+                    legal_actions=(Action.EAST,) if version < target else (),
+                ),
+                "items": BoardItems(
+                    food_positions=tuple((x, 1) for x in range(version + 2, target + 2)),
+                    capsule_positions=(),
+                ),
+                "status": GameStatus.WIN if version == target else GameStatus.ONGOING,
+            })
+
+        async def call(name, args):
+            nonlocal version
+            if name == "get_game_state":
+                return current().model_dump(mode="json")
+            if name == "get_board_map":
+                return board.model_dump(mode="json")
+            self.assertEqual(name, "apply_action")
+            self.assertEqual(args["expected_version"], version)
+            old_version = version
+            version += 1
+            return ActionReceipt(
+                command_id=args["command_id"],
+                game_id="fixture",
+                previous_version=old_version,
+                new_version=version,
+                action=Action.EAST,
+                observation=current(),
+            ).model_dump(mode="json")
+
+        async def choose(evidence):
+            self.assertEqual(evidence["allowed_actions"], ["East"])
+            return MoveChoice(action=Action.EAST, reason="Collect food.")
+
+        with patch("builtins.print"):
+            final = await play_game(call, choose, objective="Win")
+        self.assertEqual(final.version, 30)
+        self.assertEqual(final.status, GameStatus.WIN)
+        self.assertEqual(final.items.food_remaining, 0)
+
+    async def test_default_stops_on_loss_without_another_model_call(self):
+        game = FakeGame()
+        original_call = game.call
+        model_calls = 0
+
+        async def call(name, args):
+            result = await original_call(name, args)
+            if name == "apply_action":
+                result["observation"]["status"] = "loss"
+            return result
+
+        async def choose(_):
+            nonlocal model_calls
+            model_calls += 1
+            return MoveChoice(action=Action.NORTH, reason="Explore.")
+
+        final = await play_game(call, choose, objective="Win")
+        self.assertEqual(final.status, GameStatus.LOSS)
+        self.assertEqual(model_calls, 1)
+
+
+class AgentCliTests(unittest.TestCase):
+    def test_default_has_no_turn_cap_or_mission_deadline(self):
+        with patch("sys.argv", ["llm_agent", "--model", "qwen3:4b"]), patch(
+            "gamefoundry.llm_agent.run", new_callable=AsyncMock
+        ) as run:
+            main()
+        run.assert_awaited_once_with(
+            "qwen3:4b", "Win the game by collecting food while surviving.", None, None
+        )
 
 
 class GuardrailTests(unittest.IsolatedAsyncioTestCase):
