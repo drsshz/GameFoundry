@@ -214,7 +214,14 @@ def main() -> None:
     global display_frames
     parser = argparse.ArgumentParser(description="GameFoundry MCP server")
     parser.add_argument("--gui", action="store_true", help="Use the local Berkeley graphics UI")
+    parser.add_argument("--zoom", type=float, default=1.0, help="Native GUI scale, 0.25–4")
+    parser.add_argument(
+        "--frame-time", type=float, default=0.4,
+        help="Native player animation seconds per move, 0–2",
+    )
     args = parser.parse_args()
+    if not 0.25 <= args.zoom <= 4 or not 0 <= args.frame_time <= 2:
+        parser.error("Use --zoom 0.25–4 and --frame-time 0–2.")
     url = urlsplit(str(settings.mcp_server_url))
 
     if url.hostname is None:
@@ -229,7 +236,10 @@ def main() -> None:
 
     if args.gui:
         display_frames = DisplayFrames()
-        run_native_gui(state.data, display_frames, serve)
+        run_native_gui(
+            state.data, display_frames, serve,
+            zoom=args.zoom, frame_time=args.frame_time,
+        )
     else:
         serve()
 

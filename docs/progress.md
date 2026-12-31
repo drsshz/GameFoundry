@@ -305,3 +305,38 @@ LLM gameplay still pending. Base: `2d7cae79983871872bad76349b5573731dcc091e`.
 - Next: verify Tkinter and the actual pinned MCP server on the user's Mac.
   Run a fresh seed-42 episode with Qwen3, inspect the native UI, and compare
   food/score/turns/latency against matched Mistral and deterministic baselines.
+
+## 2026-12-31 — First live win and native animation controls
+
+Status: User-reported win and native GUI observed; adjustable zoom and
+interpolation implemented and unit-tested. New animated GUI verification
+on the target Mac remains pending. Base: `e0d5de0272fddc6da10108c7969aac3e5e5306b6`.
+
+- User-provided `qwen3:4b` run on MCP port 8002 ended `Status=win`,
+  version 75, score 1375.0, food remaining 0; shell reported ~41 seconds
+  (~0.55 seconds/turn, rounded total, not isolated inference latency). User
+  reported visually observing the game; the pasted log does not independently
+  establish the server seed for this episode. This is one successful run,
+  not a measured win rate or a matched model comparison.
+- Added native `--zoom` (0.25–4, default 1.0) and `--frame-time` (0–2
+  seconds, default 0.4). Reuse the bundled player drawing method with
+  approximately 30 interpolation samples per second. No new game state
+  or action is generated for animation, and stationary/non-adjacent moves
+  snap to their final position. Ghost rendering remains the original
+  implementation. GUI and engine thread ownership are unchanged.
+- Smooth movement is a presentation improvement only. Every action still
+  requires a fresh LLM inference and committed MCP receipt; gaps remain
+  possible, and animation longer than inference cadence can cause a
+  display backlog. No frames are intentionally dropped.
+- 50/50 unit/local HTTP tests passed (47 existing, 3 new animation tests)
+  on Linux Python 3.12.16; source compilation and diff checks passed.
+  Tests verify sample count, exact final coordinate, zoom, total scheduled
+  delay and no state mutation. Actual Tk rendering was not run here.
+- Direct headless engine check (user's local vendor files, MCP registration
+  stub because installed SDK differs): `originalClassic` is 28 x 27,
+  starts with 229 food/4 ghosts, valid action East advanced version 0 → 1,
+  score 9, and produced five ordered display frames. The original board
+  needs a higher turn budget; this was not a full gameplay evaluation.
+- Next: verify native animation and window size on Mac, then run
+  originalClassic with a bounded 600-turn/1200-second mission if desired.
+  Reproducible matched evaluation and latency breakdown remain pending.

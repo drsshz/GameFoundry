@@ -1,6 +1,7 @@
 """Adapter for the user's existing Berkeley CS188 graphics display."""
 from collections.abc import Callable
 from copy import deepcopy
+from math import ceil, isfinite
 from queue import Empty, SimpleQueue
 from threading import Event, Thread, current_thread, main_thread
 from time import sleep
@@ -32,16 +33,72 @@ class DisplayFrames:
         return True
 
 
-def run_native_gui(initial_state: Any, frames: DisplayFrames, serve: Callable[[], None]) -> None:
+def interpolated_positions(
+    start: tuple[float, float],
+    end: tuple[float, float],
+    duration: float,
+    fps: int = 30,
+) -> tuple[tuple[float, float], ...]:
+    """Display-only interpolation; never invent intermediate engine states."""
+    distance = abs(end[0] - start[0]) + abs(end[1] - start[1])
+    # Snap stationary moves and teleports instead of drawing through walls.
+    if duration <= 0 or distance == 0 or distance > 1.001:
+        return (end,)
+    steps = max(1, ceil(duration * fps))
+    return tuple(
+        (
+            start[0] + (end[0] - start[0]) * i / steps,
+            start[1] + (end[1] - start[1]) * i / steps,
+        )
+        for i in range(1, steps + 1)
+    )
+
+
+def make_animated_display(
+    display_type: type,
+    wait: Callable[[float], None],
+    *,
+    zoom: float,
+    frame_time: float,
+) -> Any:
+    """Reuse the bundled renderer, increasing only player animation samples."""
+    class AnimatedDisplay(display_type):
+        def animatePacman(self, pacman, previous, image):
+            positions = interpolated_positions(
+                self.getPosition(previous), self.getPosition(pacman), frame_time
+            )
+            direction = self.getDirection(pacman)
+            for position in positions:
+                self.movePacman(position, direction, image)
+                if len(positions) > 1:
+                    wait(frame_time / len(positions))
+
+    return AnimatedDisplay(zoom=zoom, frameTime=frame_time)
+
+
+def run_native_gui(
+    initial_state: Any,
+    frames: DisplayFrames,
+    serve: Callable[[], None],
+    *,
+    zoom: float = 1.0,
+    frame_time: float = 0.4,
+) -> None:
     """Initialize Tk on the main thread and run blocking MCP in a daemon thread."""
     if current_thread() is not main_thread():
         raise RuntimeError("The native GUI must run on the main thread.")
+    if not isfinite(zoom) or not 0.25 <= zoom <= 4:
+        raise ValueError("GUI zoom must be between 0.25 and 4.")
+    if not isfinite(frame_time) or not 0 <= frame_time <= 2:
+        raise ValueError("GUI frame time must be between 0 and 2 seconds.")
 
     # These are the existing local engine's modules, not redistributed assets.
     import graphicsUtils
     from graphicsDisplay import PacmanGraphics
 
-    display = PacmanGraphics(frameTime=0.0)
+    display = make_animated_display(
+        PacmanGraphics, graphicsUtils.sleep, zoom=zoom, frame_time=frame_time
+    )
     display.initialize(frames.capture(initial_state))
     root = graphicsUtils._root_window
     closed = Event()
@@ -57,8 +114,8 @@ def run_native_gui(initial_state: Any, frames: DisplayFrames, serve: Callable[[]
     worker = Thread(target=serve_in_background, name="mcp-server", daemon=True)
     worker.start()
     try:
-        # A regular main-thread update loop avoids nesting the Tk mainloop
-        # inside the MCP event loop; frameTime=0 avoids animation callbacks.
+        # Tk's animation waits and event processing stay on this main thread;
+        # the MCP worker can continue serving independently.
         while worker.is_alive() and not closed.is_set():
             root.update()
             frames.render_next(display)

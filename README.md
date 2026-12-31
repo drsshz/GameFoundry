@@ -69,6 +69,25 @@ in-memory game and its background server. Omit `--gui` for headless operation.
 If using a non-default MCP port, set the same `GAMEFOUNDRY_MCP_SERVER_URL` in
 both terminals.
 
+For the full-size bundled board, a new episode can use:
+
+```bash
+GAMEFOUNDRY_LAYOUT=originalClassic GAMEFOUNDRY_GHOST_SEED=42 \
+  uv run python -m gamefoundry.mcp_server --gui --zoom 1.0 --frame-time 0.4
+```
+
+The original board is 28 x 27 with 229 food pellets and four ghosts, so a
+100-turn limit cannot finish it from a fresh start. Try `--max-turns 600
+--deadline-seconds 1200` for the agent, without assuming victory. To keep the
+small layout but enlarge the window, use `--zoom 2` instead. Reduce zoom if
+the window does not fit the screen. The default 0.4-second player animation
+uses approximately 30 interpolation samples per second on the existing
+renderer; `--frame-time 0` restores instant movement. Ghost updates retain
+the bundled renderer's behavior. Changing animation or zoom affects display
+only: one model inference and MCP action per turn still set the game cadence.
+Longer animation can lag behind a faster agent; no moves are fabricated or
+dropped to hide inference latency.
+
 The agent now supplies compact candidate facts, including next position,
 immediate food, short route preview, one-turn risk and visits since the last
 food. If any zero-modeled-risk moves exist, only those are eligible; after
