@@ -179,3 +179,52 @@ Status: Implemented and pure-unit-tested; target integration pending.
   rerun the locked Python 3.13 tests and integration smoke scripts. Static
   rule/topology cache references and cross-lifecycle action checks remain deferred.
   Base commit: `2fd7850`.
+
+## 2026-12-31 — Simplified final workflow: single local LLM player
+
+Status: Implemented and mock-tested; live model and locked MCP runtime
+acceptance pending. Base: `1793564cbf0469218f3710e152604b5c688a50c0`.
+Tracked by the commit containing this progress entry.
+
+**Architecture decision:** the deterministic route planner and risk analyzer
+do not need independent A2A agents. Preserve the earlier experiment for reference,
+but use one LLM decision loop as the primary workflow. MCP still owns observation,
+topology, versioned actions and receipts. No new packages or contract changes.
+
+- Added `gamefoundry.llm_agent`: reads game state and topology, computes local
+  route/risk evidence, sends the objective, observation, board and eight recent
+  committed moves to a local Ollama model, validates structured move JSON,
+  executes the chosen legal action through MCP and consumes the receipt.
+- One inference per turn, limited by max turns and an async mission deadline.
+  Illegal/invalid model output stops without mutation. Ambiguous actions stop
+  without replay and print a command ID for manual reconciliation. The model
+  cannot generate arbitrary tool names or overwrite command IDs/versions.
+- Evidence includes all legal moves; the LLM is not forced to choose the
+  shortest route. No automatic deterministic fallback, no hosted provider.
+- The previous reverse-BFS proposal is compatible with this interface but is
+  not present at the GitHub base; this change does not replace the planner.
+- Verification: 35/35 pure unit tests passed (25 existing, 10 new), including
+  fake MCP receipt-driven turns, legal-move enforcement, model failure,
+  ambiguous receipt, terminal state, turn limit, and mocked Ollama HTTP schema
+  and response validation. No real gameplay/model inference was measured.
+- Environment: Linux x86_64, Python 3.12.16, Pydantic 2.13.4, MCP 1.29.0
+  (incompatible with repository's pinned 2.4.1 Client API), 9 reported CPUs,
+  approximately 9.7 GiB reported RAM, no local Ollama executable. Python 3.13.5
+  is installed without project dependencies. No GPU or paid API required.
+- User-reported Mac preflight (2026-12-31): Python 3.13.18, 25/25
+  pre-existing tests passed before installing the new module. Ollama
+  `/api/tags` responded successfully. Installed completion models:
+  `mistral:latest` (7.2B, Q4_K_M, digest
+  `6577803aa9a036369e481d648a2baebb381ebc6e897f2bb9a766a2aa7bfbc1cf`)
+  and `qwen3:4b` (4B, Q4_K_M, digest
+  `359d7dd4bcdab3d86b87d73ac27966f4dbb9f5efdfcc75d34a8764a09474fae7`).
+  The first smoke test will use Mistral to avoid thinking-token overhead.
+- Remaining gate: in the user's locked Python 3.13 environment, start MCP
+  and local Ollama, select an installed model name/revision, run one legal turn,
+  then one fresh bounded episode. Record model revision, actual outcomes,
+  score, food, action failures and latency. Do not claim game-playing quality
+  or full acceptance until this evidence exists.
+- Known limits: no general native LLM MCP tool-selection loop; Python owns the
+  fixed observe/act orchestration. Risk evidence is only one turn. No durable
+  receipts across restart, no concurrent writers, and an in-flight HTTP call
+  may remain until its thread/timeout completes after cancellation.

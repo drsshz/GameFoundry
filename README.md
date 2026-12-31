@@ -1,18 +1,51 @@
 # GameFoundry
 
-GameFoundry is a local Pac-Man lab for learning the MCP tool boundary and the
-A2A specialist-agent pattern. The Strategy Coordinator owns a bounded mission,
-reads and changes game state through MCP, and delegates two independent analyses
-over A2A:
+GameFoundry is a local maze-game lab for learning the MCP tool boundary and
+LLM-driven gameplay. The primary workflow is now a **single local LLM player**:
+MCP owns the game state and action execution; route and risk algorithms supply
+local evidence; the model chooses the move. No A2A services are required.
 
-- **Food Route Planner** runs BFS over the supplied wall map and remaining food.
-- **Ghost Risk Analyst** enumerates one-turn lethal outcomes under Berkeley's
-  `RandomGhost` policy.
+## Final workflow: one LLM agent + MCP
 
-There is no Observer or Action forwarding agent. Specialists receive an
-immutable observation and board map, return typed evidence, and never call MCP.
-The environment remains authoritative for legality, version checks, transitions,
-and action receipts.
+Use the setup below, and start the MCP server in one terminal:
+
+```bash
+uv run python -m gamefoundry.mcp_server
+```
+
+In a second terminal, ensure local Ollama is running and select the exact name
+of a locally installed, non-cloud model from `ollama list`:
+
+```bash
+ollama list
+uv run python -m gamefoundry.llm_agent \
+  --model YOUR_LOCAL_MODEL \
+  --objective "Win by collecting food while surviving." \
+  --max-turns 25
+```
+
+Replace `YOUR_LOCAL_MODEL` with that exact model name. The agent does not pull
+a model or call a hosted provider. Use only a local model (not a cloud alias).
+The model chooses one legal action per turn with schema-constrained JSON; the
+program validates it and supplies the authoritative version and command ID.
+It then uses the committed receipt as the next observation. The board is read
+once; the last eight committed moves are included to help avoid oscillation.
+The existing route and one-turn risk algorithms are called locally.
+
+Only one player should control the MCP process during a run; restart the game
+server for a fresh episode. The loop stops at terminal state, turn limit,
+deadline, or an error. On an unconfirmed action, inspect its printed command
+ID with MCP `get_action_receipt`; there is no automatic mutation retry.
+Cancelling the loop stops new actions, but an in-flight local HTTP model call
+may finish in the background before Python exits. No win-rate improvement is
+assumed or measured yet.
+
+## Historical implementation (A2A experiment)
+
+The Strategy Coordinator previously delegated route and risk analyses over A2A.
+Those services and benchmarks remain available for the architecture comparison,
+but they are not required for the single-agent workflow. Neither deterministic
+specialist is an independent LLM agent.
 
 ## Set up
 
@@ -33,7 +66,7 @@ Set `.env` to the layout and endpoint URLs you want. The defaults use
 and Route Planner on 9999. Set `GAMEFOUNDRY_GHOST_SEED` to a non-negative
 integer when you need repeatable local ghost behavior.
 
-## Start the services
+## Optional: start the historical A2A services
 
 Run each service in its own terminal from the project root:
 
@@ -130,5 +163,6 @@ capsules, `RandomGhost` legal-action rules, and collision tolerance. It is not a
 long-horizon forecast or a safety guarantee. The engine's actual transition is
 always authoritative.
 
-The local implementation uses deterministic algorithms. It does not call a
-hosted model or use a learned strategy.
+The historical A2A workflow uses deterministic algorithms. The single-player
+workflow uses an installed local Ollama model for move selection; the model is
+not trained or fine-tuned by this project.

@@ -1,0 +1,191 @@
+import io
+import json
+import unittest
+from unittest.mock import patch
+
+from gamefoundry.contracts import (
+    Action, ActionReceipt, BoardItems, BoardMap, GameObservation,
+    GameRules, GameStatus, PlayerObservation,
+)
+from gamefoundry.llm_agent import MoveChoice, _ollama_choice, play_game
+
+
+BOARD = BoardMap(layout_id="synthetic", width=5, height=5, wall_positions=())
+
+
+def observation(version: int = 0, terminal: bool = False) -> GameObservation:
+    return GameObservation(
+        game_id="fixture",
+        version=version,
+        player=PlayerObservation(
+            position=(1, 1 + version),
+            direction=Action.NORTH if version else Action.STOP,
+            legal_actions=(Action.EAST, Action.NORTH, Action.STOP) if not terminal else (),
+        ),
+        ghosts=(),
+        items=BoardItems(
+            food_positions=() if terminal else ((2, 1),),
+            capsule_positions=(),
+        ),
+        rules=GameRules(
+            ghost_policy="RandomGhost", scared_time_duration=40, collision_tolerance=0.7
+        ),
+        score=float(version),
+        status=GameStatus.WIN if terminal else GameStatus.ONGOING,
+    )
+
+
+class FakeGame:
+    def __init__(self) -> None:
+        self.state = observation()
+        self.calls = []
+        self.failure = None
+        self.bad_receipt = False
+
+    async def call(self, name, args):
+        self.calls.append((name, args))
+        if name == "get_game_state":
+            return self.state.model_dump(mode="json")
+        if name == "get_board_map":
+            return BOARD.model_dump(mode="json")
+        if name == "apply_action":
+            if self.failure:
+                raise self.failure
+            before = self.state.version
+            self.state = observation(before + 1, terminal=before == 1)
+            receipt = ActionReceipt(
+                command_id="wrong" if self.bad_receipt else args["command_id"],
+                game_id="fixture",
+                previous_version=before,
+                new_version=before + 1,
+                action=args["action"],
+                observation=self.state,
+            )
+            return receipt.model_dump(mode="json")
+        raise AssertionError(name)
+
+
+class AgentTests(unittest.IsolatedAsyncioTestCase):
+    async def test_model_controls_moves_and_fresh_receipts_feed_next_decision(self):
+        game = FakeGame()
+        evidence_seen = []
+
+        async def choose(evidence):
+            evidence_seen.append(evidence)
+            # Deliberately choose North instead of the shortest East route.
+            return MoveChoice(action=Action.NORTH, reason="Explore another route.")
+
+        result = await play_game(game.call, choose, objective="Explore", max_turns=10)
+        self.assertEqual(result.status, GameStatus.WIN)
+        self.assertEqual(
+            [name for name, _ in game.calls],
+            ["get_game_state", "get_board_map", "apply_action", "apply_action"],
+        )
+        self.assertEqual([x["observation"]["version"] for x in evidence_seen], [0, 1])
+        self.assertEqual(evidence_seen[1]["recent_moves"][0]["action"], "North")
+        self.assertEqual(evidence_seen[0]["objective"], "Explore")
+        self.assertEqual(evidence_seen[0]["candidates"][0]["nearest_food_distance"], 1)
+        self.assertEqual(game.calls[2][1]["action"], "North")
+        self.assertEqual(game.calls[3][1]["expected_version"], 1)
+        self.assertNotEqual(game.calls[2][1]["command_id"], game.calls[3][1]["command_id"])
+
+    async def test_illegal_choice_never_mutates(self):
+        game = FakeGame()
+
+        async def choose(_):
+            return MoveChoice(action=Action.WEST, reason="Invalid move.")
+
+        with self.assertRaisesRegex(ValueError, "illegal action"):
+            await play_game(game.call, choose, objective="Win")
+        self.assertEqual(len(game.calls), 2)
+
+    async def test_model_failure_never_mutates(self):
+        game = FakeGame()
+
+        async def choose(_):
+            raise RuntimeError("model unavailable")
+
+        with self.assertRaisesRegex(RuntimeError, "model unavailable"):
+            await play_game(game.call, choose, objective="Win")
+        self.assertEqual(len(game.calls), 2)
+
+    async def test_ambiguous_action_is_not_retried(self):
+        game = FakeGame()
+        game.failure = TimeoutError()
+
+        async def choose(_):
+            return MoveChoice(action=Action.NORTH, reason="Explore.")
+
+        with self.assertRaisesRegex(RuntimeError, "No automatic retry"):
+            await play_game(game.call, choose, objective="Win")
+        self.assertEqual([name for name, _ in game.calls].count("apply_action"), 1)
+
+    async def test_wrong_receipt_stops(self):
+        game = FakeGame()
+        game.bad_receipt = True
+
+        async def choose(_):
+            return MoveChoice(action=Action.NORTH, reason="Explore.")
+
+        with self.assertRaisesRegex(RuntimeError, "outcome unconfirmed"):
+            await play_game(game.call, choose, objective="Win")
+        self.assertEqual(len(game.calls), 3)
+
+    async def test_turn_limit(self):
+        game = FakeGame()
+
+        async def choose(_):
+            return MoveChoice(action=Action.NORTH, reason="Explore.")
+
+        result = await play_game(game.call, choose, objective="Win", max_turns=1)
+        self.assertEqual(result.version, 1)
+        self.assertEqual(result.status, GameStatus.ONGOING)
+
+    async def test_terminal_state_never_calls_model_or_action(self):
+        game = FakeGame()
+        game.state = observation(2, terminal=True)
+
+        async def choose(_):
+            self.fail("Model called for terminal state")
+
+        result = await play_game(game.call, choose, objective="Win")
+        self.assertEqual(result.status, GameStatus.WIN)
+        self.assertEqual(len(game.calls), 1)
+
+
+class OllamaTests(unittest.TestCase):
+    @patch("gamefoundry.llm_agent.build_opener")
+    def test_structured_local_request(self, build_opener):
+        build_opener.return_value.open.return_value = io.BytesIO(
+            json.dumps({
+                "done": True,
+                "message": {"content": '{"action":"North","reason":"Explore"}'},
+            }).encode()
+        )
+        choice = _ollama_choice("local-model", {"candidates": [{"action": "North"}]})
+        request = build_opener.return_value.open.call_args.args[0]
+        payload = json.loads(request.data)
+        self.assertEqual(request.full_url, "http://127.0.0.1:11434/api/chat")
+        self.assertEqual(payload["format"]["properties"]["action"]["enum"], ["North"])
+        self.assertFalse(payload["stream"])
+        self.assertEqual(choice.action, Action.NORTH)
+
+    @patch("gamefoundry.llm_agent.build_opener")
+    def test_invalid_model_output_rejected(self, build_opener):
+        build_opener.return_value.open.return_value = io.BytesIO(
+            json.dumps({"done": True, "message": {"content": '{"action":"Teleport"}'}}).encode()
+        )
+        with self.assertRaises(ValueError):
+            _ollama_choice("local-model", {"candidates": [{"action": "North"}]})
+
+    @patch("gamefoundry.llm_agent.build_opener")
+    def test_incomplete_response_rejected(self, build_opener):
+        build_opener.return_value.open.return_value = io.BytesIO(
+            json.dumps({"done": False, "message": {"content": ""}}).encode()
+        )
+        with self.assertRaisesRegex(ValueError, "did not complete"):
+            _ollama_choice("local-model", {"candidates": [{"action": "North"}]})
+
+
+if __name__ == "__main__":
+    unittest.main()
