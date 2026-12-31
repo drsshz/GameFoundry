@@ -228,3 +228,35 @@ topology, versioned actions and receipts. No new packages or contract changes.
   fixed observe/act orchestration. Risk evidence is only one turn. No durable
   receipts across restart, no concurrent writers, and an in-flight HTTP call
   may remain until its thread/timeout completes after cancellation.
+
+## 2026-12-31 — Live gameplay evidence and read-only spectator
+
+Status: Live LLM action loop verified by user; spectator implemented and
+unit/HTTP-tested with synthetic snapshots. Real spectator integration on Mac
+still pending. Base: `caab6fbf57a17e26b3dfa41334b6cf03a49749ad`.
+
+- User-reported Mac verification (Python 3.13.18): 35/35 tests passed.
+  Mistral completed one real LLM-controlled action: East, version 0 → 1,
+  score 9, food remaining 54, ongoing. This validates the action loop, not
+  the quality of the model's rationale (it incorrectly treated scared_timer=0
+  as scared).
+- The user then reported 25 committed Mistral turns, version 25, score 65,
+  food remaining 46, ongoing, 34.260 seconds total wall time (~1.37 s/turn).
+  The model alternated West/East from version 9 through 24 and made no
+  meaningful navigation progress during those turns. The attempt to start a
+  seed-42 MCP instance failed because port 8000 was occupied; the seed of the
+  actual responding server is therefore not verified. Do not treat this as
+  a paired benchmark or a win.
+- Added `gamefoundry.spectator`, a loopback-only browser visualization of real
+  MCP snapshots. It fetches the topology once per game/session, reads dynamic
+  state every 0.5 s, and labels disconnected/stale snapshots. The spectator
+  exposes only GET page/state endpoints and calls only MCP get_board_map and
+  get_game_state. The existing game engine, model selection, mutation and
+  policy logic are unchanged. No new dependencies, no external service.
+- 40/40 pure unit/local HTTP tests passed on Linux Python 3.12.16 (35 existing,
+  5 added). Synthetic tests cover topology reuse, game lifecycle, read-only
+  enforcement, disconnected state, and HTTP page/state endpoints. Live
+  pinned MCP SDK and browser playback require the user's Mac.
+- Next: open the spectator at http://127.0.0.1:8765 and run a fresh bounded
+  episode. Inspect the oscillation visually; route/risk goal improvements
+  and a reproducible comparative benchmark remain separate pending work.

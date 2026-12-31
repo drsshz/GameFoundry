@@ -40,6 +40,27 @@ Cancelling the loop stops new actions, but an in-flight local HTTP model call
 may finish in the background before Python exits. No win-rate improvement is
 assumed or measured yet.
 
+## Watch the game live
+
+Keep the MCP server running and start the read-only local spectator in another
+terminal:
+
+```bash
+uv run python -m gamefoundry.spectator
+```
+
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765) in a browser, then run
+the LLM agent in a third terminal. The spectator displays the actual board,
+player, ghosts, remaining food, score, status, direction and observation
+version; it does not operate the game or run a model. Decision explanations
+remain in the LLM agent's terminal. The browser polls live snapshots; very
+fast moves may skip intermediate frames. The spectator reconnects after MCP
+restarts. Use `--port` or `--interval` to change the viewer's local port
+or MCP polling period (default 0.5 seconds).
+
+Only one MCP game server should bind port 8000. If the port is occupied, stop
+the previous server in its own terminal before restarting for a fresh game.
+
 ## Historical implementation (A2A experiment)
 
 The Strategy Coordinator previously delegated route and risk analyses over A2A.
