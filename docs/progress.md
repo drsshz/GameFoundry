@@ -398,3 +398,40 @@ pending. Base: `2eff2a7f2c1021aba1ddeb42e31e387c14e7094c`.
 - Next: restart native MCP on Mac, compare Qwen3 with lookahead off/on
   over matched seeds. Record outcome, turns, score, food remaining and total
   duration; no win-rate improvement or victory is claimed yet.
+
+## 2027-01-01 — Capsule-aware scared-ghost pursuit
+
+Status: Implemented, unit-tested and directly exercised on the supplied
+engine. Live Qwen3/MCP on Mac remains pending.
+Base: `e3df40439e76dcefc5837977d4b640a91fe1b813`.
+
+- Added wall-aware reverse-BFS target distances with half-grid collision
+  cells, bounded topology/target cache and two-turn expiry buffer. Prefer
+  improving scared-ghost approaches, including immediate capture on the
+  last scared turn. Ghosts move; this is a stationary-target proxy.
+- New `chase_scared_ghosts` strategy mode bypasses food-only stall filtering
+  only for zero-one-turn-risk pursuit candidates tied for best sampled
+  survival. Immediate safe game victory wins over optional capture.
+  The local LLM selects within the eligible moves; ordinary food mode resumes
+  when no qualifying chase exists. Capsule consumption resets stall tracking.
+- Rollout continuation policy v2 also chases while avoiding active threats.
+  Actual engine per-turn capture flags yield capture-sample frequency and
+  mean ghosts eaten. The LLM sees these plus mean score. A capture trajectory
+  can still end in death. Old rollout policy responses fail validation;
+  restart both processes. No dependencies or model changes.
+- 70/70 unit/local HTTP tests passed on Linux Python 3.12.16; source
+  compilation and diff checks passed. New tests cover wall detours,
+  half-grid contact, timers, chase-vs-food continuation, stall bypass,
+  immediate capture, higher rollout risk, active ghost and immediate win.
+- Direct originalClassic seed-42 engine check (MCP registration stub,
+  deterministic selection using risk/capture/distance evidence): capsule
+  consumed v21 with all timers 39; 37 chase turns, actual ghost capture
+  at v58 (score 712). Default 5x64 simulations during these chase turns:
+  median 0.472 s, maximum 0.806 s; at least one candidate had 64/64
+  trajectories with capture. Observation/RNG/receipt count unchanged after
+  each evaluation. This was not a live model run or evidence of win rate.
+- A separate close-ghost synthetic engine probe showed capture available
+  in rollouts but did not activate chase mode under the conservative
+  risk rule. Do not equate capture likelihood with safety.
+- Next: target Mac native UI + Qwen3 verify post-capsule chase and measure
+  win rate and latency over matched seeds. No guaranteed victory or capture.

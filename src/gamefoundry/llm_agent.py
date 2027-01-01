@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from gamefoundry.contracts import (
     Action, ActionReceipt, BoardMap, GameObservation, RolloutAssessment,
 )
+from gamefoundry.ghost_chase import chase_targets
 from gamefoundry.risk_analyzer import assess_risk
 from gamefoundry.route_planner import ACTION_DELTAS, plan_routes
 
@@ -54,6 +55,12 @@ def build_evidence(
     visits = visits_since_food if visits_since_food is not None else Counter()
     foods = set(observation.items.food_positions)
     player_x, player_y = map(int, observation.player.position)
+    chase = chase_targets(
+        (player_x, player_y), observation.player.legal_actions,
+        tuple((ghost.position, ghost.scared_timer) for ghost in observation.ghosts),
+        board.width, board.height, frozenset(board.wall_positions),
+        observation.rules.collision_tolerance,
+    )
     candidates = []
     for action in observation.player.legal_actions:
         dx, dy = ACTION_DELTAS.get(action, (0, 0))
@@ -71,6 +78,14 @@ def build_evidence(
                 "one_turn_death_probability": risks[action],
             }
         )
+        target = chase.get(action)
+        if target is not None:
+            candidates[-1]["scared_ghost_target"] = {
+                "ghost_index": target.ghost_index,
+                "distance_after_move": target.distance_after_move,
+                "scared_timer": target.scared_timer,
+                "capture_now": target.capture_now,
+            }
 
     if rollout is not None:
         estimates = {candidate.action: candidate for candidate in rollout.candidates}
@@ -87,20 +102,47 @@ def build_evidence(
                 "rollout_deaths": estimate.deaths,
                 "rollout_mean_food_collected": estimate.mean_food_collected,
                 "rollout_wins": estimate.wins,
+                "rollout_capture_probability": estimate.samples_with_ghost_capture / rollout.samples_per_action,
+                "rollout_mean_ghosts_eaten": estimate.mean_ghosts_eaten,
+                "rollout_mean_score_delta": estimate.mean_score_delta,
             })
 
     # Survival guardrail: when modeled zero-risk moves exist, do not choose
     # positive-risk moves. If every move has risk, keep all choices available.
     zero_risk = [c for c in candidates if c["one_turn_death_probability"] == 0.0]
     allowed = zero_risk or candidates
-    # After two consecutive turns without food, prefer least-visited cells
-    # within the risk-eligible set. Never ban a necessary backtrack outright.
-    if stalled_turns >= 2 and zero_risk:
+    strategy_mode = "collect_food"
+    # Pursuit is temporary. Only prefer progress toward a scared ghost
+    # among zero-immediate-risk moves with the best sampled survival.
+    # A safe immediate victory outranks optional ghost points.
+    if chase and zero_risk:
+        winning_moves = [
+            c for c in zero_risk
+            if observation.items.food_remaining == 1 and c["collects_food_now"]
+        ]
+        if winning_moves:
+            allowed = winning_moves
+            strategy_mode = "finish_game"
+        else:
+            best_deaths = min(c.get("rollout_deaths", 0) for c in zero_risk)
+            pursuit = [
+                c for c in zero_risk
+                if "scared_ghost_target" in c and c.get("rollout_deaths", 0) == best_deaths
+            ]
+            if pursuit:
+                immediate = [c for c in pursuit if c["scared_ghost_target"]["capture_now"]]
+                allowed = immediate or pursuit
+                strategy_mode = "chase_scared_ghosts"
+
+    # A food-only anti-stall rule must not block a productive chase.
+    # Otherwise preserve the existing least-visited safe-move rule.
+    if strategy_mode == "collect_food" and stalled_turns >= 2 and zero_risk:
         min_visits = min(c["visits_since_food"] for c in allowed)
         allowed = [c for c in allowed if c["visits_since_food"] == min_visits]
 
     evidence = {
         "objective": objective,
+        "strategy_mode": strategy_mode,
         "observation": {
             "version": observation.version,
             "player": observation.player.model_dump(mode="json"),
@@ -193,12 +235,14 @@ async def play_game(
             estimate = next(c for c in rollout.candidates if c.action == choice.action)
             rollout_note = (
                 f" [rollout={rollout.horizon_turns}t "
-                f"deaths={estimate.deaths}/{rollout.samples_per_action}]"
+                f"deaths={estimate.deaths}/{rollout.samples_per_action} "
+                f"captures={estimate.samples_with_ghost_capture}/{rollout.samples_per_action}]"
             )
         # Keep the ID visible even if the request times out after committing.
+        mode_note = " [CHASE]" if evidence["strategy_mode"] == "chase_scared_ghosts" else ""
         print(
             f"v{observation.version}: {choice.action.value} — {choice.reason} "
-            f"[command_id={command_id}]{rollout_note}",
+            f"[command_id={command_id}]{rollout_note}{mode_note}",
             flush=True,
         )
         try:
@@ -232,7 +276,11 @@ async def play_game(
             ) from exc
 
         food_collected = observation.items.food_remaining - receipt.observation.items.food_remaining
-        if food_collected > 0:
+        capsule_collected = (
+            len(observation.items.capsule_positions)
+            > len(receipt.observation.items.capsule_positions)
+        )
+        if food_collected > 0 or capsule_collected:
             visits.clear()
             stalled_turns = 0
         else:
@@ -244,6 +292,7 @@ async def play_game(
                 "action": choice.action.value,
                 "next_position": receipt.observation.player.position,
                 "food_collected": food_collected,
+                "capsule_collected": capsule_collected,
                 "score_delta": receipt.observation.score - observation.score,
             }
         )
@@ -289,7 +338,11 @@ def _ollama_choice(model: str, evidence: dict[str, Any]) -> MoveChoice:
                     + "scared_timer=0 means an active ghost, not a scared ghost. "
                     + ("Zero exact one-turn death probability covers only this turn. " if "rollout" in evidence else
                        "Zero modeled death probability covers only this turn. ")
-                    + "Avoid unnecessary Stop and revisiting cells without food. "
+                    + "Follow strategy_mode. If chase_scared_ghosts, pursue the supplied target "
+                    "before ordinary food and prefer higher rollout capture probability, "
+                    "then shorter distance. ghost_index is one-based. The ghost can move; check its scared_timer. "
+                    "Do not chase active ghosts or sacrifice survival. "
+                    "In collect_food mode avoid unnecessary Stop and revisiting cells without food. "
                     "Return JSON with action and a factual rationale of at most 120 characters."
                 ),
             },

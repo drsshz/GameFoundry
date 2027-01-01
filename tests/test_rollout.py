@@ -3,6 +3,7 @@ import random
 import unittest
 from copy import deepcopy
 from unittest.mock import patch
+from types import SimpleNamespace
 
 from pydantic import ValidationError
 
@@ -17,6 +18,7 @@ class FixtureState:
         self.turn = 0
         self.first = None
         self.win = self.loss = False
+        self.data = SimpleNamespace(_eaten=[False, False])
 
     def isWin(self):
         return self.win
@@ -43,6 +45,7 @@ class FixtureState:
         state = deepcopy(self)
         if index == 0:
             state.turn += 1
+            state.data._eaten = [False, action == "West"]
             if state.turn == 1:
                 state.first = action
                 state.win = action == "North"
@@ -71,6 +74,9 @@ class RolloutTests(unittest.TestCase):
         self.assertEqual(future[Action.WEST].deaths, 0)
         self.assertEqual(future[Action.NORTH].wins, 64)
         self.assertEqual(future[Action.NORTH].mean_food_collected, 3)
+        self.assertEqual(future[Action.WEST].samples_with_ghost_capture, 64)
+        self.assertEqual(future[Action.WEST].mean_ghosts_eaten, 1)
+        self.assertEqual(future[Action.EAST].samples_with_ghost_capture, 0)
 
     @patch("gamefoundry.rollout.continuation_action", return_value="East")
     def test_reproducibility_and_no_live_mutation(self, _):
@@ -102,11 +108,16 @@ class RolloutTests(unittest.TestCase):
 
     def test_contract_rejects_impossible_counts_and_duplicate_actions(self):
         candidate = RolloutCandidate(action=Action.EAST, deaths=65, wins=0,
-                                     mean_food_collected=0, mean_score_delta=0)
+                                     mean_food_collected=0, mean_score_delta=0,
+                                     samples_with_ghost_capture=0, mean_ghosts_eaten=0)
         kwargs = dict(game_id="fixture", observed_version=0, horizon_turns=5,
                       samples_per_action=64, seed=0)
         with self.assertRaises(ValidationError):
             RolloutAssessment(**kwargs, candidates=[candidate])
         valid = candidate.model_copy(update={"deaths": 0})
+        with self.assertRaises(ValidationError):
+            RolloutAssessment(**kwargs, candidates=[
+                valid.model_copy(update={"samples_with_ghost_capture": 65})
+            ])
         with self.assertRaises(ValidationError):
             RolloutAssessment(**kwargs, candidates=[valid, valid])
