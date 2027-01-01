@@ -465,8 +465,8 @@ sampling, restoration after exceptions, impossible capture counts,
 capture followed by death, wall detours, timer expiry, and preserving food
 choices instead of forcing a distant ghost chase. Direct supplied-engine
 regressions additionally checked state/RNG/receipt isolation and
-post-capsule mission progress. See [progress](progress.md) for the actual
-test counts and evidence provenance.
+post-capsule mission progress. See the [README](../README.md#verification-and-limitations)
+for test counts and evaluation limitations.
 
 Remaining limitations:
 

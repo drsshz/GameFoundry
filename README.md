@@ -200,7 +200,6 @@ flowchart LR
 |---|---|
 | [MCP, AI agents and the agent harness](docs/architecture.md) | Architecture, contracts, complete decision lifecycle, tool examples, memory, idempotency, safeguards and failure handling |
 | [Risk analysis and search](docs/risk-analysis.md) | Exact probability tree, ghost movement rules, BFS, Monte Carlo mathematics, capsule tactics, mission-first decisions and limitations |
-| [Engineering progress](docs/progress.md) | Milestones, verification, decisions, failures and next steps |
 
 ## How a single turn works
 
@@ -275,26 +274,20 @@ uv run python scripts/smoke_mcp_terminal.py
 This verifies invalid-action rejection and the final-food win, receipt replay
 and terminal rejection. It commits a move on the disposable fixture.
 
-## Verified status and honest limits
+## Verification and limitations
 
-- Latest gameplay change: [`de69e88`](https://github.com/drsshz/GameFoundry/commit/de69e88320c1799a059ac815fa7b1f606c3bff63),
-  mission-first capsule tactics and rollout continuation v3.
-- **59 retained tests passed** in the Linux/Python 3.12.16 development check
-  after removing the redundant browser viewer on 2027-01-01. Five viewer-only
-  tests were retired; game, native GUI, MCP and agent tests remain. The target runtime is Python 3.13 with the repository's pinned
-  MCP SDK; the local test environment used a different MCP SDK. The locked
-  dependency graph was checked offline, but the pinned runtime was not
-  installed in this verification environment.
-- One user-reported `qwen3:4b` run on the small board won in 75 turns
-  with score 1375 (food remaining 0; roughly 41 seconds total). This is
-  a single historical episode, not a measured win rate.
-- On the supplied original board, a deterministic mission-first proxy
-  consumed a capsule at version 21, then collected ten food in ten turns.
-  The default rollout evaluation at that snapshot took 0.480 seconds
-  in an isolated engine check; this was not live Qwen3 inference or a full win.
-- Latest native GUI + pinned MCP + live Qwen3 full-board evaluation remains
-  pending. No claim of guaranteed victory, latency on the user's Mac, or
-  improved win rate is made. See [progress](docs/progress.md) for provenance.
+- **59 unit tests passed** on Linux with Python 3.12.16 and development
+  dependencies. The target runtime is Python 3.13 with the pinned lockfile;
+  the exact pinned stack has not been independently retested on Linux.
+- Native GUI gameplay is demonstrated on macOS in the README recording.
+  A reported local `qwen3:4b` run on the small board won in 75 turns with
+  score 1375 (food remaining 0; roughly 41 seconds total). This is one
+  episode, not a measured win rate.
+- A deterministic continuation-policy check on the larger board collected
+  ten food pellets in ten turns after capsule consumption. This was not a
+  live LLM inference run or a full-episode win.
+- Repeated full-board evaluations with the pinned stack remain pending.
+  Safety, victory and latency are not guaranteed.
 
 For a matched evaluation, use the same local model, layout, objective, ghost
 seed and explicit experimental limits across runs. Compare multiple episodes

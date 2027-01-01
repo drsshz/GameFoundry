@@ -29,7 +29,7 @@ In GameFoundry:
 | AI agent | The two above running together | Pursue the user-supplied game objective through repeated observe/decide/act cycles |
 | MCP client | Harness's `Client` instance | Connect to the game server and invoke named tools |
 | MCP server | [mcp_server.py](../src/gamefoundry/mcp_server.py) | Expose typed tools backed by authoritative game state |
-| Environment | User's local CS188 engine | Enforce actual game rules and transition the state |
+| Environment | Local CS188 engine | Enforce actual game rules and transition the state |
 | Algorithmic analysis | [route_planner.py](../src/gamefoundry/route_planner.py), [risk_analyzer.py](../src/gamefoundry/risk_analyzer.py), [ghost_chase.py](../src/gamefoundry/ghost_chase.py), [rollout.py](../src/gamefoundry/rollout.py) | Supply deterministic or sampled decision evidence, not separate LLM agents |
 
 The distinction is important: the BFS and risk algorithms are not agents
@@ -378,6 +378,6 @@ security, distributed multi-agent autonomy or guaranteed planning success.
 | [native_gui.py](../src/gamefoundry/native_gui.py) | Original engine graphics adapter and committed frame queue |
 | [test_llm_agent.py](../tests/test_llm_agent.py) | Mocked agent loop, identity/version checks, guardrails and mission-first regressions |
 
-Use the [risk analysis guide](risk-analysis.md) next to understand the
-numbers that the harness puts into the prompt. Live gameplay evaluation and
-the verified historical test results are recorded in [progress.md](progress.md).
+Use the [risk analysis guide](risk-analysis.md) for the numerical evidence
+passed to the model, and the [README](../README.md#verification-and-limitations)
+for verification status and limitations.
