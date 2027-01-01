@@ -63,8 +63,11 @@ uv sync --locked
 test -f .env || cp .env.example .env
 ```
 
-Place the user's lawfully obtained Berkeley CS188 Pac-Man source files in
-`vendor/pacman` (see the [course project page](https://inst.eecs.berkeley.edu/~cs188/fa26/projects/proj1/)).
+Place the lawfully obtained Pac-Man source files from [UC Berkeley CS 188 — Project 1: Search](https://inst.eecs.berkeley.edu/~cs188/archive/fa25/projects/proj1/)
+in `vendor/pacman`. The original engine was developed at UC Berkeley by
+John DeNero and Dan Klein and other contributors; see the original attribution
+and licensing notices and [ai.berkeley.edu](https://ai.berkeley.edu/).
+A related course resource is [Stanford CS221 — Multi-Agent Pac-Man](https://web.stanford.edu/class/archive/cs/cs221/cs221.1192/assignments/pacman/index.html).
 The engine is a local dependency excluded from Git. The layout files should
 be in `vendor/pacman/layouts`. For the native viewer, confirm Tkinter works:
 
