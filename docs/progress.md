@@ -419,3 +419,21 @@ Status: Demo recorded and GIF validated (documentation only).
   and action receipts ran directly. No game code or dependencies changed.
 - Next: optionally replace with a live local-model native-GUI recording
   after target Mac verification.
+
+## 2027-01-01 — Native GUI only
+
+Status: Redundant browser viewer removed; retained unit tests passed.
+
+- Removed `src/gamefoundry/spectator.py` and its five dedicated unit/HTTP
+  tests. Retained the original engine graphics integration in
+  `native_gui.py` and its tests. No changes to the MCP tools, model harness,
+  risk analysis, route planner, rollout logic or dependency lock.
+- Updated the README and architecture guide. Older progress entries describe
+  historical revisions. Retained the existing README GIF temporarily with
+  explicit historical labeling; replace it with a real native-GUI LLM
+  recording from the target Mac when available.
+- 59/59 retained unit tests passed on Linux Python 3.12.16 (Pydantic 2.13.4);
+  source compilation passed. Pinned MCP/Ollama/native display execution was
+  not verified in this environment.
+- Next: pull on the target Mac, verify the pinned runtime and record a short
+  native-GUI gameplay clip.

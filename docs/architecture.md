@@ -64,7 +64,7 @@ flowchart TD
 | User mission, recent observations/actions, candidate evidence, allowed-action set | Agent harness |
 | Final action among eligible moves and explanation | LLM |
 | Actual next state and win/loss | Engine, never model text |
-| Visualization | Native GUI or read-only spectator |
+| Visualization | Original native GUI adapter |
 
 The MCP server exposes the **capability** to inspect and progress a local
 game. The harness decides when to use a tool; the model decides which one of
@@ -357,7 +357,7 @@ server.
   a general provider-attestation mechanism.
 - The GUI animates committed frame batches on the main thread while MCP
   runs in a daemon thread. It may fall behind; frames are not new engine
-  turns. The spectator is a polling, read-only view. Neither decides moves.
+  turns. The native GUI is read-only and does not decide moves.
 
 The system demonstrates a typed tool boundary, state ownership, idempotency,
 version checks, bounded execution, testable model orchestration and
@@ -375,7 +375,7 @@ security, distributed multi-agent autonomy or guaranteed planning success.
 | [risk_analyzer.py](../src/gamefoundry/risk_analyzer.py) | Exact immediate death probability |
 | [rollout.py](../src/gamefoundry/rollout.py) | Cloned engine Monte Carlo |
 | [ghost_chase.py](../src/gamefoundry/ghost_chase.py) | Optional timer-aware tactical evidence |
-| [native_gui.py](../src/gamefoundry/native_gui.py), [spectator.py](../src/gamefoundry/spectator.py) | Native and web read-only observation |
+| [native_gui.py](../src/gamefoundry/native_gui.py) | Original engine graphics adapter and committed frame queue |
 | [test_llm_agent.py](../tests/test_llm_agent.py) | Mocked agent loop, identity/version checks, guardrails and mission-first regressions |
 
 Use the [risk analysis guide](risk-analysis.md) next to understand the

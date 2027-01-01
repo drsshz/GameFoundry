@@ -11,9 +11,10 @@ inference, model training, or GPU is required for this workflow.
 
 ![GameFoundry gameplay demo](docs/assets/gameplay.gif)
 
-*Actual engine gameplay rendered with GameFoundry's spectator: 24 turns on
-`smallClassic` using a deterministic decision policy (ghost seed 42). This
-is an illustrative playback, not a live LLM recording or a win-rate benchmark.*
+*Historical engine playback (24 turns on `smallClassic`, ghost seed 42),
+recorded with the now-retired browser viewer and a deterministic decision
+policy. The supported runtime viewer is the original native GUI. A live
+LLM/native-GUI recording is pending.*
 
 ## Architecture at a glance
 
@@ -214,28 +215,13 @@ uv run python scripts/smoke_mcp_terminal.py
 This verifies invalid-action rejection and the final-food win, receipt replay
 and terminal rejection. It commits a move on the disposable fixture.
 
-## Optional read-only browser spectator
-
-Keep the MCP server running and start the spectator in a third terminal:
-
-```bash
-GAMEFOUNDRY_MCP_SERVER_URL=http://127.0.0.1:8002/mcp \
-uv run python -m gamefoundry.spectator
-```
-
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765). The spectator polls
-authoritative observations, reconnects after a server restart and never
-calls write tools. Its default MCP polling interval is 0.5 seconds; use
-`--port` or `--interval` to adjust. Rapid moves may skip visual snapshots.
-The native viewer instead receives ordered committed submove frames.
-
 ## Verified status and honest limits
 
 - Latest gameplay change: [`de69e88`](https://github.com/drsshz/GameFoundry/commit/de69e88320c1799a059ac815fa7b1f606c3bff63),
   mission-first capsule tactics and rollout continuation v3.
-- **64 retained tests passed** in the Linux/Python 3.12.16 development check
-  after cleanup on 2027-01-01. Obsolete tests for removed modules are no longer
-  included. The target runtime is Python 3.13 with the repository's pinned
+- **59 retained tests passed** in the Linux/Python 3.12.16 development check
+  after removing the redundant browser viewer on 2027-01-01. Five viewer-only
+  tests were retired; game, native GUI, MCP and agent tests remain. The target runtime is Python 3.13 with the repository's pinned
   MCP SDK; the local test environment used a different MCP SDK. The locked
   dependency graph was checked offline, but the pinned runtime was not
   installed in this verification environment.
