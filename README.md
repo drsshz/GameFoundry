@@ -100,6 +100,38 @@ allowed move; invalid or blocked choices stop before mutation. The old
 unrestricted Mistral run is not a matched baseline for a new model plus
 guardrail combination.
 
+## Multi-turn Monte Carlo risk (default)
+
+The MCP server exposes a read-only `evaluate_actions` tool. For each legal
+first action it runs 64 sampled trajectories of up to five full player/ghost
+turns against cloned engine states. Ghost moves are sampled uniformly from
+the engine's legal moves using private RNGs. Future player moves use a
+deterministic continuation policy that avoids nearby active ghosts before
+seeking the nearest food. This is a proxy for future LLM decisions, not a
+prediction of what the LLM will actually do.
+
+The response includes the observed game ID/version, seed, horizon, sample
+count, continuation policy, deaths, wins, mean food collected and mean score
+delta per action. The agent gets the estimated death probability
+(deaths / samples), sample counts and food/win evidence. The exact one-turn
+guardrail and anti-stall rules remain unchanged; multi-turn evidence is
+advisory and the local model still chooses the live move. Zero sampled
+deaths is not proof of safety. Rollouts do not advance the game, consume the
+live ghost RNG, publish GUI frames or create action receipts.
+
+Restart the MCP server after updating. Default parameters are equivalent to:
+
+```bash
+uv run python -m gamefoundry.llm_agent --model qwen3:4b \
+  --lookahead-turns 5 --rollout-samples 64
+```
+
+Use `--rollout-samples 32` to trade precision for speed, or
+`--lookahead-turns 0` for the previous one-turn-only baseline. Compare
+fresh episodes with the same model, layout and ghost seed; multiple matched
+seeds are needed to measure win-rate improvement. The horizon is limited to
+eight turns and the sample count to 128 per action.
+
 ## Optional browser spectator
 
 Keep the MCP server running and start the read-only local spectator in another
@@ -241,7 +273,8 @@ configured ports.
 Risk is an exact enumeration for the candidate Pac-Man move and the following
 ghost turn, using the exposed ghost positions, directions, scared timers,
 capsules, `RandomGhost` legal-action rules, and collision tolerance. It is not a
-long-horizon forecast or a safety guarantee. The engine's actual transition is
+long-horizon forecast or a safety guarantee. The separate Monte Carlo tool
+provides a conditional finite-horizon estimate, not exact future risk. The engine's actual transition is
 always authoritative.
 
 The historical A2A workflow uses deterministic algorithms. The single-player

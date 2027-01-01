@@ -362,3 +362,39 @@ Base: `980961b06ef4dfb2fd4399637f2fe25bfd86562d`.
   the former 25-turn default, loss termination, and CLI defaults test.
   The explicit one-turn limit test continues to pass. No new live inference
   or full-board outcome was measured.
+
+## 2027-01-01 — Five-turn Monte Carlo lookahead
+
+Status: Implemented, unit-tested and directly checked against the locally
+supplied engine. Live pinned-MCP/Ollama/GUI and matched win-rate evaluation
+pending. Base: `2eff2a7f2c1021aba1ddeb42e31e387c14e7094c`.
+
+- Added read-only, game/version-checked `evaluate_actions` MCP tool.
+  Default: five full turns, 64 samples per legal first action. Bounds:
+  1–8 turns and 1–128 samples; 0 lookahead disables the tool in the agent.
+  Cloned state transitions use the actual engine, including terminal outcomes,
+  capsule effects, ghost movement, collision and score changes.
+- Future ghost actions are uniformly sampled from legal moves with private,
+  paired sample seeds derived from the observed version. Future player
+  decisions use a cheap deterministic proximity/food policy. The resulting
+  probabilities are conditional estimates under that proxy, not the LLM's
+  exact future policy or guaranteed safety.
+- The LLM receives per-action death counts/probability, wins and mean food
+  collected. It chooses the action; exact one-turn guardrail and anti-stall
+  filtering are unchanged. The disabled-lookahead baseline retains its
+  original evidence and prompt. No model or dependency upgrade.
+- 60/60 unit/local HTTP tests passed on Linux Python 3.12.16 (7 new).
+  New tests cover later-turn loss, early win, repeatability, no state/RNG
+  mutation, exception cleanup, invalid budget/contract, versioned MCP
+  evidence flow and stale evidence rejection. The target Mac uses Python
+  3.13; the installed MCP SDK here differs from the project pin.
+- Direct originalClassic engine check (MCP registration stub, seed 42):
+  v0 three default evaluations 0.417/0.444/0.391 seconds (median 0.417);
+  v53 close-ghost snapshot 0.374 seconds. All three initial estimates
+  matched. Observation, RNG, explored-state set, receipts and GUI queue
+  were unchanged; the next real action matched the no-simulation reference.
+  Wrong game ID and stale version were rejected. These are isolated engine
+  timings, not end-to-end inference or Mac measurements.
+- Next: restart native MCP on Mac, compare Qwen3 with lookahead off/on
+  over matched seeds. Record outcome, turns, score, food remaining and total
+  duration; no win-rate improvement or victory is claimed yet.

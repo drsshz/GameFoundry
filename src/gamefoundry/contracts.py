@@ -1,7 +1,7 @@
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field
+from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
 
 
 class Action(StrEnum):
@@ -159,6 +159,32 @@ class RiskAssessment(BaseModel):
     method: str = "exact_one_turn_enumeration"
     method_version: str = "1"
     assumptions: list[str]
+
+
+class RolloutCandidate(BaseModel):
+    action: Action
+    deaths: int = Field(ge=0)
+    wins: int = Field(ge=0)
+    mean_food_collected: float = Field(ge=0)
+    mean_score_delta: float
+
+
+class RolloutAssessment(BaseModel):
+    game_id: str
+    observed_version: int = Field(ge=0)
+    horizon_turns: int = Field(ge=1, le=8)
+    samples_per_action: int = Field(ge=1, le=128)
+    seed: int
+    continuation_policy: Literal["avoid_close_ghosts_then_food_v1"] = "avoid_close_ghosts_then_food_v1"
+    candidates: list[RolloutCandidate]
+
+    @model_validator(mode="after")
+    def validate_counts(self) -> "RolloutAssessment":
+        if len({c.action for c in self.candidates}) != len(self.candidates):
+            raise ValueError("Duplicate rollout action.")
+        if any(c.deaths + c.wins > self.samples_per_action for c in self.candidates):
+            raise ValueError("Rollout terminal counts exceed sample count.")
+        return self
 
 
 class RiskAnalysisRequest(BaseModel):

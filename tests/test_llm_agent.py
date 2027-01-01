@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, patch
 from gamefoundry.contracts import (
     Action, ActionReceipt, BoardItems, BoardMap, GameObservation,
     GameRules, GameStatus, GhostObservation, PlayerObservation,
+    RolloutAssessment, RolloutCandidate,
 )
 from gamefoundry.llm_agent import MoveChoice, _ollama_choice, build_evidence, main, play_game
 
@@ -76,7 +77,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             # Deliberately choose North instead of the shortest East route.
             return MoveChoice(action=Action.NORTH, reason="Explore another route.")
 
-        result = await play_game(game.call, choose, objective="Explore", max_turns=10)
+        result = await play_game(game.call, choose, lookahead_turns=0, objective="Explore", max_turns=10)
         self.assertEqual(result.status, GameStatus.WIN)
         self.assertEqual(
             [name for name, _ in game.calls],
@@ -97,7 +98,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             return MoveChoice(action=Action.WEST, reason="Invalid move.")
 
         with self.assertRaisesRegex(ValueError, "illegal action"):
-            await play_game(game.call, choose, objective="Win")
+            await play_game(game.call, choose, lookahead_turns=0, objective="Win")
         self.assertEqual(len(game.calls), 2)
 
     async def test_model_failure_never_mutates(self):
@@ -107,7 +108,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             raise RuntimeError("model unavailable")
 
         with self.assertRaisesRegex(RuntimeError, "model unavailable"):
-            await play_game(game.call, choose, objective="Win")
+            await play_game(game.call, choose, lookahead_turns=0, objective="Win")
         self.assertEqual(len(game.calls), 2)
 
     async def test_ambiguous_action_is_not_retried(self):
@@ -118,7 +119,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             return MoveChoice(action=Action.NORTH, reason="Explore.")
 
         with self.assertRaisesRegex(RuntimeError, "No automatic retry"):
-            await play_game(game.call, choose, objective="Win")
+            await play_game(game.call, choose, lookahead_turns=0, objective="Win")
         self.assertEqual([name for name, _ in game.calls].count("apply_action"), 1)
 
     async def test_wrong_receipt_stops(self):
@@ -129,7 +130,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
             return MoveChoice(action=Action.NORTH, reason="Explore.")
 
         with self.assertRaisesRegex(RuntimeError, "outcome unconfirmed"):
-            await play_game(game.call, choose, objective="Win")
+            await play_game(game.call, choose, lookahead_turns=0, objective="Win")
         self.assertEqual(len(game.calls), 3)
 
     async def test_turn_limit(self):
@@ -138,7 +139,7 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         async def choose(_):
             return MoveChoice(action=Action.NORTH, reason="Explore.")
 
-        result = await play_game(game.call, choose, objective="Win", max_turns=1)
+        result = await play_game(game.call, choose, lookahead_turns=0, objective="Win", max_turns=1)
         self.assertEqual(result.version, 1)
         self.assertEqual(result.status, GameStatus.ONGOING)
 
@@ -149,9 +150,64 @@ class AgentTests(unittest.IsolatedAsyncioTestCase):
         async def choose(_):
             self.fail("Model called for terminal state")
 
-        result = await play_game(game.call, choose, objective="Win")
+        result = await play_game(game.call, choose, lookahead_turns=0, objective="Win")
         self.assertEqual(result.status, GameStatus.WIN)
         self.assertEqual(len(game.calls), 1)
+
+
+class LookaheadTests(unittest.IsolatedAsyncioTestCase):
+    def assessment(self, game, version=None):
+        return RolloutAssessment(
+            game_id=game.state.game_id,
+            observed_version=game.state.version if version is None else version,
+            horizon_turns=5, samples_per_action=64, seed=0,
+            candidates=[
+                RolloutCandidate(
+                    action=action, deaths=16 if action == Action.EAST else 0,
+                    wins=0, mean_food_collected=1, mean_score_delta=9,
+                )
+                for action in game.state.player.legal_actions
+            ],
+        ).model_dump(mode="json")
+
+    async def test_default_passes_versioned_rollout_evidence_to_llm(self):
+        game = FakeGame()
+
+        async def call(name, args):
+            if name == "evaluate_actions":
+                game.calls.append((name, args))
+                self.assertEqual(args, {
+                    "expected_game_id": "fixture", "expected_version": 0,
+                    "horizon_turns": 5, "samples_per_action": 64,
+                })
+                return self.assessment(game)
+            return await game.call(name, args)
+
+        async def choose(evidence):
+            self.assertEqual(evidence["rollout"]["horizon_turns"], 5)
+            east = next(c for c in evidence["candidates"] if c["action"] == "East")
+            self.assertEqual(east["rollout_death_probability"], 0.25)
+            self.assertEqual(east["rollout_deaths"], 16)
+            return MoveChoice(action=Action.NORTH, reason="Lower simulated risk.")
+
+        final = await play_game(call, choose, objective="Win", max_turns=1)
+        self.assertEqual(final.version, 1)
+        self.assertEqual([name for name, _ in game.calls],
+                         ["get_game_state", "get_board_map", "evaluate_actions", "apply_action"])
+
+    async def test_stale_rollout_fails_before_model_or_mutation(self):
+        game = FakeGame()
+
+        async def call(name, args):
+            if name == "evaluate_actions":
+                return self.assessment(game, version=1)
+            return await game.call(name, args)
+
+        choose = AsyncMock()
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            await play_game(call, choose, objective="Win", max_turns=1)
+        choose.assert_not_awaited()
+        self.assertEqual(game.state.version, 0)
 
 
 class UncappedGameplayTests(unittest.IsolatedAsyncioTestCase):
@@ -199,7 +255,7 @@ class UncappedGameplayTests(unittest.IsolatedAsyncioTestCase):
             return MoveChoice(action=Action.EAST, reason="Collect food.")
 
         with patch("builtins.print"):
-            final = await play_game(call, choose, objective="Win")
+            final = await play_game(call, choose, lookahead_turns=0, objective="Win")
         self.assertEqual(final.version, 30)
         self.assertEqual(final.status, GameStatus.WIN)
         self.assertEqual(final.items.food_remaining, 0)
@@ -220,7 +276,7 @@ class UncappedGameplayTests(unittest.IsolatedAsyncioTestCase):
             model_calls += 1
             return MoveChoice(action=Action.NORTH, reason="Explore.")
 
-        final = await play_game(call, choose, objective="Win")
+        final = await play_game(call, choose, lookahead_turns=0, objective="Win")
         self.assertEqual(final.status, GameStatus.LOSS)
         self.assertEqual(model_calls, 1)
 
@@ -232,7 +288,7 @@ class AgentCliTests(unittest.TestCase):
         ) as run:
             main()
         run.assert_awaited_once_with(
-            "qwen3:4b", "Win the game by collecting food while surviving.", None, None
+            "qwen3:4b", "Win the game by collecting food while surviving.", None, None, 5, 64
         )
 
 
@@ -277,7 +333,7 @@ class GuardrailTests(unittest.IsolatedAsyncioTestCase):
             return MoveChoice(action=Action.EAST, reason="Risky move.")
 
         with self.assertRaisesRegex(ValueError, "guardrail-blocked"):
-            await play_game(game.call, choose, objective="Win")
+            await play_game(game.call, choose, lookahead_turns=0, objective="Win")
         self.assertEqual([name for name, _ in game.calls], ["get_game_state", "get_board_map"])
 
     def test_does_not_remove_every_action_when_all_have_risk(self):

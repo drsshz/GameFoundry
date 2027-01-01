@@ -15,7 +15,9 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from gamefoundry.contracts import Action, ActionReceipt, BoardMap, GameObservation
+from gamefoundry.contracts import (
+    Action, ActionReceipt, BoardMap, GameObservation, RolloutAssessment,
+)
 from gamefoundry.risk_analyzer import assess_risk
 from gamefoundry.route_planner import ACTION_DELTAS, plan_routes
 
@@ -38,6 +40,7 @@ def build_evidence(
     recent_moves: list[dict[str, Any]],
     visits_since_food: Counter[tuple[int, int]] | None = None,
     stalled_turns: int = 0,
+    rollout: RolloutAssessment | None = None,
 ) -> dict[str, Any]:
     """Compute facts and bounded guardrails; the model selects an allowed move."""
     routes = {
@@ -69,6 +72,23 @@ def build_evidence(
             }
         )
 
+    if rollout is not None:
+        estimates = {candidate.action: candidate for candidate in rollout.candidates}
+        if (
+            rollout.game_id != observation.game_id
+            or rollout.observed_version != observation.version
+            or set(estimates) != set(observation.player.legal_actions)
+        ):
+            raise ValueError("Rollout assessment does not match the observed game.")
+        for candidate in candidates:
+            estimate = estimates[Action(candidate["action"])]
+            candidate.update({
+                "rollout_death_probability": estimate.deaths / rollout.samples_per_action,
+                "rollout_deaths": estimate.deaths,
+                "rollout_mean_food_collected": estimate.mean_food_collected,
+                "rollout_wins": estimate.wins,
+            })
+
     # Survival guardrail: when modeled zero-risk moves exist, do not choose
     # positive-risk moves. If every move has risk, keep all choices available.
     zero_risk = [c for c in candidates if c["one_turn_death_probability"] == 0.0]
@@ -79,7 +99,7 @@ def build_evidence(
         min_visits = min(c["visits_since_food"] for c in allowed)
         allowed = [c for c in allowed if c["visits_since_food"] == min_visits]
 
-    return {
+    evidence = {
         "objective": objective,
         "observation": {
             "version": observation.version,
@@ -102,6 +122,13 @@ def build_evidence(
         "turns_without_food": stalled_turns,
         "recent_moves": recent_moves,
     }
+    if rollout is not None:
+        evidence["rollout"] = {
+            "horizon_turns": rollout.horizon_turns,
+            "samples_per_action": rollout.samples_per_action,
+            "continuation_policy": rollout.continuation_policy,
+        }
+    return evidence
 
 
 async def play_game(
@@ -110,10 +137,14 @@ async def play_game(
     *,
     objective: str,
     max_turns: int | None = None,
+    lookahead_turns: int = 5,
+    rollout_samples: int = 64,
 ) -> GameObservation:
     """Play until a terminal state, unless an explicit turn cap is requested."""
     if max_turns is not None and max_turns < 1:
         raise ValueError("max_turns must be positive.")
+    if not 0 <= lookahead_turns <= 8 or not 1 <= rollout_samples <= 128:
+        raise ValueError("Use 0–8 lookahead turns and 1–128 rollout samples.")
 
     observation = GameObservation.model_validate(
         await call_tool("get_game_state", {})
@@ -130,8 +161,25 @@ async def play_game(
     while not observation.done and (
         max_turns is None or turns_completed < max_turns
     ):
+        rollout = None
+        if lookahead_turns:
+            rollout = RolloutAssessment.model_validate(await call_tool(
+                "evaluate_actions",
+                {
+                    "expected_game_id": observation.game_id,
+                    "expected_version": observation.version,
+                    "horizon_turns": lookahead_turns,
+                    "samples_per_action": rollout_samples,
+                },
+            ))
+            if (
+                rollout.horizon_turns != lookahead_turns
+                or rollout.samples_per_action != rollout_samples
+            ):
+                raise ValueError("Unexpected rollout horizon or sample count.")
         evidence = build_evidence(
-            observation, board, objective, list(recent_moves), visits, stalled_turns
+            observation, board, objective, list(recent_moves), visits, stalled_turns,
+            rollout,
         )
         choice = await choose_move(evidence)
         if choice.action not in observation.player.legal_actions:
@@ -140,10 +188,17 @@ async def play_game(
             raise ValueError(f"LLM selected guardrail-blocked action: {choice.action.value}")
 
         command_id = str(uuid4())
+        rollout_note = ""
+        if rollout is not None:
+            estimate = next(c for c in rollout.candidates if c.action == choice.action)
+            rollout_note = (
+                f" [rollout={rollout.horizon_turns}t "
+                f"deaths={estimate.deaths}/{rollout.samples_per_action}]"
+            )
         # Keep the ID visible even if the request times out after committing.
         print(
             f"v{observation.version}: {choice.action.value} — {choice.reason} "
-            f"[command_id={command_id}]",
+            f"[command_id={command_id}]{rollout_note}",
             flush=True,
         )
         try:
@@ -223,10 +278,18 @@ def _ollama_choice(model: str, evidence: dict[str, Any]) -> MoveChoice:
                 "content": (
                     "Choose exactly one action from allowed_actions to pursue the objective. "
                     "Use the supplied candidate facts; do not infer alternate routes or invent food. "
-                    "Prefer immediate food collection, then a short path to food, and consider ghosts "
-                    "and capsules. scared_timer=0 means an active ghost, not a scared ghost. "
-                    "Zero modeled death probability covers only this turn. "
-                    "Avoid unnecessary Stop and revisiting cells without food. "
+                    + (
+                        "Prefer survival: compare rollout death probability; "
+                        "it is a finite-sample estimate under a heuristic future policy, not a guarantee. "
+                        "Among similarly safe moves prefer food and short routes; consider capsules. "
+                        if "rollout" in evidence else
+                        "Prefer immediate food collection, then a short path to food, and consider ghosts "
+                        "and capsules. "
+                    )
+                    + "scared_timer=0 means an active ghost, not a scared ghost. "
+                    + ("Zero exact one-turn death probability covers only this turn. " if "rollout" in evidence else
+                       "Zero modeled death probability covers only this turn. ")
+                    + "Avoid unnecessary Stop and revisiting cells without food. "
                     "Return JSON with action and a factual rationale of at most 120 characters."
                 ),
             },
@@ -256,6 +319,8 @@ async def run(
     objective: str,
     max_turns: int | None = None,
     deadline: float | None = None,
+    lookahead_turns: int = 5,
+    rollout_samples: int = 64,
 ) -> None:
     # Preserve the SDK API already used by the repository's MCP smoke scripts.
     from mcp import Client
@@ -275,7 +340,8 @@ async def run(
                 return result.structured_content
 
             final = await play_game(
-                call_tool, choose_move, objective=objective, max_turns=max_turns
+                call_tool, choose_move, objective=objective, max_turns=max_turns,
+                lookahead_turns=lookahead_turns, rollout_samples=rollout_samples,
             )
 
     print(
@@ -296,6 +362,10 @@ def main() -> None:
         "--deadline-seconds", type=float, default=None,
         help="Optional total mission deadline (default: none)",
     )
+    parser.add_argument("--lookahead-turns", type=int, default=5,
+                        help="Monte Carlo horizon; 0 disables rollouts (baseline)")
+    parser.add_argument("--rollout-samples", type=int, default=64,
+                        help="Samples per legal action (1–128)")
     args = parser.parse_args()
     if not args.model.strip() or "cloud" in args.model.lower():
         parser.error("Use a locally installed, non-cloud Ollama model.")
@@ -303,7 +373,12 @@ def main() -> None:
         parser.error("An explicit turn cap must be 1–1000.")
     if args.deadline_seconds is not None and not 0 < args.deadline_seconds <= 3600:
         parser.error("An explicit deadline must be greater than zero and at most 3600 seconds.")
-    asyncio.run(run(args.model, args.objective, args.max_turns, args.deadline_seconds))
+    if not 0 <= args.lookahead_turns <= 8 or not 1 <= args.rollout_samples <= 128:
+        parser.error("Use 0–8 lookahead turns and 1–128 rollout samples.")
+    asyncio.run(run(
+        args.model, args.objective, args.max_turns, args.deadline_seconds,
+        args.lookahead_turns, args.rollout_samples,
+    ))
 
 
 if __name__ == "__main__":

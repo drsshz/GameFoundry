@@ -19,9 +19,11 @@ from gamefoundry.contracts import (
     BoardItems,
     GameRules,
     GameStatus,
+    RolloutAssessment,
 )
 from gamefoundry.settings import settings
 from gamefoundry.native_gui import DisplayFrames, run_native_gui
+from gamefoundry.rollout import estimate_rollouts
 
 
 # Berkeley modules use top-level imports such as "from game import ...".
@@ -120,6 +122,24 @@ def get_board_map() -> BoardMap:
 
     with state_lock:
         return board_map()
+
+
+@mcp.tool()
+def evaluate_actions(
+    expected_game_id: str,
+    expected_version: int,
+    horizon_turns: int = 5,
+    samples_per_action: int = 64,
+) -> RolloutAssessment:
+    """Read-only Monte Carlo evidence for the exact observed game/version."""
+    with state_lock:
+        if expected_game_id != game_id or expected_version != state_version:
+            raise ValueError("Stale game snapshot for rollouts.")
+        return estimate_rollouts(
+            state, game_id=game_id, version=state_version,
+            horizon_turns=horizon_turns, samples_per_action=samples_per_action,
+            seed=state_version,
+        )
 
 
 @mcp.tool()
