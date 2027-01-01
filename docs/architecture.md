@@ -232,10 +232,10 @@ sequenceDiagram
         A-->>H: Candidate evidence
         H->>L: Objective + evidence + action schema
         L-->>H: MoveChoice
-        H->>H: Validate action; generate command UUID
+        H->>H: Validate action and generate command UUID
         H->>M: apply_action(action, v, command_id)
         M-->>H: Receipt, observation v+1
-        H->>H: Validate receipt; update history
+        H->>H: Validate receipt and update history
     end
 ```
 
