@@ -166,6 +166,7 @@ class LookaheadTests(unittest.IsolatedAsyncioTestCase):
                     action=action, deaths=16 if action == Action.EAST else 0,
                     wins=0, mean_food_collected=1, mean_score_delta=9,
                     samples_with_ghost_capture=16 if action == Action.NORTH else 0,
+                    samples_with_surviving_capture=16 if action == Action.NORTH else 0,
                     mean_ghosts_eaten=0.25 if action == Action.NORTH else 0,
                 )
                 for action in game.state.player.legal_actions
@@ -192,6 +193,7 @@ class LookaheadTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(east["rollout_deaths"], 16)
             north = next(c for c in evidence["candidates"] if c["action"] == "North")
             self.assertEqual(north["rollout_capture_probability"], 0.25)
+            self.assertEqual(north["rollout_surviving_capture_probability"], 0.25)
             self.assertEqual(north["rollout_mean_ghosts_eaten"], 0.25)
             return MoveChoice(action=Action.NORTH, reason="Lower simulated risk.")
 
@@ -353,7 +355,7 @@ class GuardrailTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(evidence["allowed_actions"], ["East", "North", "Stop"])
 
 
-class ChasePolicyTests(unittest.TestCase):
+class MissionPriorityTests(unittest.IsolatedAsyncioTestCase):
     def ghost_observation(self, timer=20, immediate=False):
         return observation().model_copy(update={
             "ghosts": (GhostObservation(
@@ -363,51 +365,62 @@ class ChasePolicyTests(unittest.TestCase):
             "items": BoardItems(food_positions=((1, 2), (2, 3)), capsule_positions=()),
         })
 
-    def test_chase_overrides_food_stall_but_preserves_llm_selection(self):
-        obs = self.ghost_observation()
-        evidence = build_evidence(
-            obs, BOARD, "Win", [], Counter({(2, 1): 9}), 5
+    def rollout(self, obs, *, risky=False, distant=False):
+        return RolloutAssessment(
+            game_id=obs.game_id, observed_version=obs.version, horizon_turns=5,
+            samples_per_action=64, seed=0, candidates=[
+                RolloutCandidate(action=action, deaths=10 if risky and action != Action.NORTH else 0,
+                                 wins=0, mean_food_collected=3 if action == Action.NORTH else 0,
+                                 mean_score_delta=200 if action == Action.EAST else 20,
+                                 samples_with_ghost_capture=0 if distant or action != Action.EAST else 32,
+                                 samples_with_surviving_capture=0 if distant or action != Action.EAST else (22 if risky else 32),
+                                 mean_ghosts_eaten=0 if distant or action != Action.EAST else 0.5)
+                for action in obs.player.legal_actions
+            ],
         )
-        self.assertEqual(evidence["strategy_mode"], "chase_scared_ghosts")
-        self.assertEqual(evidence["allowed_actions"], ["East"])
-        target = next(c["scared_ghost_target"] for c in evidence["candidates"]
-                      if c["action"] == "East")
-        self.assertEqual(target["distance_after_move"], 1)
 
-    def test_last_food_takes_precedence_over_optional_ghost_points(self):
+    def test_food_progress_remains_available_after_capsule(self):
+        obs = self.ghost_observation()
+        evidence = build_evidence(obs, BOARD, "Win", [], rollout=self.rollout(obs))
+        self.assertIn("North", evidence["allowed_actions"])
+        self.assertIn("East", evidence["allowed_actions"])
+        self.assertNotIn("strategy_mode", evidence)
+        east = next(c for c in evidence["candidates"] if c["action"] == "East")
+        self.assertEqual(east["scared_ghost_target"]["distance_after_move"], 1)
+        self.assertEqual(east["rollout_capture_probability"], 0.5)
+        self.assertEqual(east["rollout_surviving_capture_probability"], 0.5)
+
+    def test_winning_move_exposed_without_chase_override(self):
         obs = self.ghost_observation().model_copy(update={
             "items": BoardItems(food_positions=((1, 2),), capsule_positions=()),
         })
         evidence = build_evidence(obs, BOARD, "Win", [])
-        self.assertEqual(evidence["strategy_mode"], "finish_game")
-        self.assertEqual(evidence["allowed_actions"], ["North"])
+        self.assertIn("North", evidence["allowed_actions"])
+        north = next(c for c in evidence["candidates"] if c["action"] == "North")
+        self.assertTrue(north["wins_now"])
 
-    def test_stops_chasing_when_timer_expires(self):
+    def test_expiring_timer_removes_distant_capture_evidence(self):
         evidence = build_evidence(self.ghost_observation(timer=1), BOARD, "Win", [])
-        self.assertEqual(evidence["strategy_mode"], "collect_food")
         self.assertTrue(all("scared_ghost_target" not in c for c in evidence["candidates"]))
 
-    def test_immediate_capture_allowed(self):
+    def test_immediate_capture_does_not_hide_food_move(self):
         evidence = build_evidence(self.ghost_observation(immediate=True), BOARD, "Win", [])
-        self.assertEqual(evidence["allowed_actions"], ["East"])
+        self.assertIn("East", evidence["allowed_actions"])
+        self.assertIn("North", evidence["allowed_actions"])
         east = next(c for c in evidence["candidates"] if c["action"] == "East")
         self.assertTrue(east["scared_ghost_target"]["capture_now"])
 
-    def test_chase_not_preferred_if_simulation_predicts_more_deaths(self):
+    def test_stall_filter_does_not_force_riskier_unvisited_chase(self):
         obs = self.ghost_observation()
-        rollout = RolloutAssessment(
-            game_id=obs.game_id, observed_version=obs.version, horizon_turns=5,
-            samples_per_action=64, seed=0, candidates=[
-                RolloutCandidate(action=action, deaths=10 if action == Action.EAST else 0,
-                                 wins=0, mean_food_collected=0, mean_score_delta=0,
-                                 samples_with_ghost_capture=0, mean_ghosts_eaten=0)
-                for action in obs.player.legal_actions
-            ],
+        evidence = build_evidence(
+            obs, BOARD, "Win", [], Counter({(1, 2): 5}), 5,
+            rollout=self.rollout(obs, risky=True),
         )
-        evidence = build_evidence(obs, BOARD, "Win", [], rollout=rollout)
-        self.assertEqual(evidence["strategy_mode"], "collect_food")
+        self.assertIn("North", evidence["allowed_actions"])
+        east = next(c for c in evidence["candidates"] if c["action"] == "East")
+        self.assertGreater(east["rollout_death_probability"], 0)
 
-    def test_active_ghost_blocks_chase(self):
+    def test_active_ghost_blocks_immediately_risky_chase(self):
         obs = self.ghost_observation().model_copy(update={
             "ghosts": self.ghost_observation().ghosts + (GhostObservation(
                 position=(2, 1), start_position=(4, 4),
@@ -416,7 +429,34 @@ class ChasePolicyTests(unittest.TestCase):
         })
         evidence = build_evidence(obs, BOARD, "Win", [])
         self.assertNotIn("East", evidence["allowed_actions"])
-        self.assertEqual(evidence["strategy_mode"], "collect_food")
+
+    async def test_model_can_choose_food_over_unsupported_distant_chase(self):
+        game = FakeGame()
+        game.state = self.ghost_observation().model_copy(update={
+            "ghosts": (GhostObservation(
+                position=(20, 1), start_position=(20, 1),
+                direction=Action.WEST, scared_timer=39,
+            ),),
+        })
+        board = BoardMap(layout_id="large-fixture", width=25, height=5, wall_positions=())
+
+        async def call(name, args):
+            if name == "get_board_map":
+                return board.model_dump(mode="json")
+            if name == "evaluate_actions":
+                return self.rollout(game.state, distant=True).model_dump(mode="json")
+            return await game.call(name, args)
+
+        async def choose(evidence):
+            self.assertIn("North", evidence["allowed_actions"])
+            east = next(c for c in evidence["candidates"] if c["action"] == "East")
+            self.assertGreater(east["scared_ghost_target"]["distance_after_move"], 5)
+            self.assertEqual(east["rollout_surviving_capture_probability"], 0)
+            return MoveChoice(action=Action.NORTH, reason="Collect food instead of a distant chase.")
+
+        final = await play_game(call, choose, objective="Win", max_turns=1)
+        self.assertEqual(final.version, 1)
+        self.assertEqual(game.calls[-1][1]["action"], "North")
 
 
 class OllamaTests(unittest.TestCase):
@@ -451,6 +491,10 @@ class OllamaTests(unittest.TestCase):
         payload = json.loads(build_opener.return_value.open.call_args.args[0].data)
         self.assertEqual(payload["format"]["properties"]["action"]["enum"], ["North"])
         self.assertIs(payload["think"], False)
+        prompt = payload["messages"][0]["content"]
+        self.assertIn("Do not replace the objective", prompt)
+        self.assertIn("does not", prompt)
+        self.assertNotIn("Follow strategy_mode", prompt)
 
     @patch("gamefoundry.llm_agent.build_opener")
     def test_invalid_model_output_rejected(self, build_opener):

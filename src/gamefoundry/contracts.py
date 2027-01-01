@@ -168,6 +168,7 @@ class RolloutCandidate(BaseModel):
     mean_food_collected: float = Field(ge=0)
     mean_score_delta: float
     samples_with_ghost_capture: int = Field(ge=0)
+    samples_with_surviving_capture: int = Field(ge=0)
     mean_ghosts_eaten: float = Field(ge=0)
 
 
@@ -177,7 +178,7 @@ class RolloutAssessment(BaseModel):
     horizon_turns: int = Field(ge=1, le=8)
     samples_per_action: int = Field(ge=1, le=128)
     seed: int
-    continuation_policy: Literal["survive_chase_scared_then_food_v2"] = "survive_chase_scared_then_food_v2"
+    continuation_policy: Literal["survive_food_then_opportunistic_capture_v3"] = "survive_food_then_opportunistic_capture_v3"
     candidates: list[RolloutCandidate]
 
     @model_validator(mode="after")
@@ -189,6 +190,12 @@ class RolloutAssessment(BaseModel):
         if any(c.samples_with_ghost_capture > self.samples_per_action
                for c in self.candidates):
             raise ValueError("Ghost-capture count exceeds sample count.")
+        if any(not (
+            max(0, c.samples_with_ghost_capture - c.deaths)
+            <= c.samples_with_surviving_capture
+            <= min(c.samples_with_ghost_capture, self.samples_per_action - c.deaths)
+        ) for c in self.candidates):
+            raise ValueError("Surviving-capture count conflicts with capture or death count.")
         return self
 
 

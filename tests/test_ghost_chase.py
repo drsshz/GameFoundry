@@ -35,14 +35,14 @@ class GhostChaseTests(unittest.TestCase):
                     6, 5, frozenset(), 0.7,
                 ), {})
 
-    def test_rollout_continuation_prefers_scared_ghost_over_food(self):
+    def test_rollout_continuation_prefers_food_and_chases_only_on_tie(self):
         class Grid:
             width = height = 5
             def __getitem__(self, _): return [False] * 5
             def asList(self): return []
         class State:
             def getPacmanPosition(self): return (1, 1)
-            def getFood(self): return SimpleNamespace(asList=lambda: [(1, 2), (1, 3)])
+            def getFood(self): return SimpleNamespace(asList=lambda: self.food)
             def getCapsules(self): return []
             def getGhostStates(self):
                 return [SimpleNamespace(scaredTimer=self.timer, getPosition=lambda: (3, 1))]
@@ -50,6 +50,11 @@ class GhostChaseTests(unittest.TestCase):
             def getLegalActions(self, _): return ["North", "East", "Stop"]
         state = State()
         state.timer = 20
+        state.food = [(1, 2), (1, 3)]
+        self.assertEqual(continuation_action(state), "North")
+        # Equally good food progress permits a nearby capture opportunity.
+        state.food = [(2, 2), (4, 4)]
         self.assertEqual(continuation_action(state), "East")
+        state.food = [(1, 2), (1, 3)]
         state.timer = 0
         self.assertEqual(continuation_action(state), "North")

@@ -90,9 +90,11 @@ def continuation_action(state: Any) -> str:
             danger,
             -ghost_distance if danger else 0,
             not (len(foods) == 1 and destination in foods),
-            target is None,
-            target.distance_after_move if target else 0,
+            # Food/win progress outranks optional ghost points. Only a
+            # close pursuit breaks a tie between equally good food moves.
             _nearest_food(destination, foods, walls),
+            target is None or target.distance_after_move > 1,
+            target.distance_after_move if target and target.distance_after_move <= 1 else 0,
             action == "Stop",
             action,
         )
@@ -144,7 +146,7 @@ def estimate_rollouts(
         # Never pass live state to generateSuccessor, including the first step.
         snapshot = deepcopy(state)
         for action in sorted(snapshot.getLegalActions(0)):
-            deaths = wins = food_sum = capture_samples = ghosts_sum = 0
+            deaths = wins = food_sum = capture_samples = surviving_captures = ghosts_sum = 0
             score_sum = 0.0
             for sample_seed in sample_seeds:
                 simulated = deepcopy(snapshot)
@@ -159,6 +161,7 @@ def estimate_rollouts(
                     simulated = _turn(simulated, continuation_action(simulated), rng)
                     captures += sum(simulated.data._eaten[1:])
                 capture_samples += int(captures > 0)
+                surviving_captures += int(captures > 0 and not simulated.isLose())
                 ghosts_sum += captures
                 deaths += int(simulated.isLose())
                 wins += int(simulated.isWin())
@@ -169,6 +172,7 @@ def estimate_rollouts(
                 mean_food_collected=food_sum / samples_per_action,
                 mean_score_delta=score_sum / samples_per_action,
                 samples_with_ghost_capture=capture_samples,
+                samples_with_surviving_capture=surviving_captures,
                 mean_ghosts_eaten=ghosts_sum / samples_per_action,
             ))
     finally:

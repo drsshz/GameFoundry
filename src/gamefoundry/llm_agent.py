@@ -71,6 +71,8 @@ def build_evidence(
                 "action": action.value,
                 "next_position": destination,
                 "collects_food_now": destination in foods,
+                "collects_capsule_now": destination in observation.items.capsule_positions,
+                "wins_now": len(foods) == 1 and destination in foods,
                 "visits_since_food": visits[destination],
                 "nearest_food_distance": route.distance if route else None,
                 "target_food": route.target_food if route else None,
@@ -102,7 +104,11 @@ def build_evidence(
                 "rollout_deaths": estimate.deaths,
                 "rollout_mean_food_collected": estimate.mean_food_collected,
                 "rollout_wins": estimate.wins,
+                "rollout_win_probability": estimate.wins / rollout.samples_per_action,
                 "rollout_capture_probability": estimate.samples_with_ghost_capture / rollout.samples_per_action,
+                "rollout_surviving_capture_probability": (
+                    estimate.samples_with_surviving_capture / rollout.samples_per_action
+                ),
                 "rollout_mean_ghosts_eaten": estimate.mean_ghosts_eaten,
                 "rollout_mean_score_delta": estimate.mean_score_delta,
             })
@@ -111,38 +117,37 @@ def build_evidence(
     # positive-risk moves. If every move has risk, keep all choices available.
     zero_risk = [c for c in candidates if c["one_turn_death_probability"] == 0.0]
     allowed = zero_risk or candidates
-    strategy_mode = "collect_food"
-    # Pursuit is temporary. Only prefer progress toward a scared ghost
-    # among zero-immediate-risk moves with the best sampled survival.
-    # A safe immediate victory outranks optional ghost points.
-    if chase and zero_risk:
-        winning_moves = [
-            c for c in zero_risk
-            if observation.items.food_remaining == 1 and c["collects_food_now"]
-        ]
-        if winning_moves:
-            allowed = winning_moves
-            strategy_mode = "finish_game"
-        else:
-            best_deaths = min(c.get("rollout_deaths", 0) for c in zero_risk)
-            pursuit = [
-                c for c in zero_risk
-                if "scared_ghost_target" in c and c.get("rollout_deaths", 0) == best_deaths
-            ]
-            if pursuit:
-                immediate = [c for c in pursuit if c["scared_ghost_target"]["capture_now"]]
-                allowed = immediate or pursuit
-                strategy_mode = "chase_scared_ghosts"
+    # Ghost pursuit is evidence, never an action filter or a new mission.
+    # Anti-stall filtering must not force a riskier or less productive move.
+    if stalled_turns >= 2 and zero_risk:
+        if rollout is not None:
+            def better_unvisited(alternative: dict[str, Any], current: dict[str, Any]) -> bool:
+                return (
+                    alternative["visits_since_food"] < current["visits_since_food"]
+                    and alternative["rollout_deaths"] <= current["rollout_deaths"]
+                    and alternative["rollout_wins"] >= current["rollout_wins"]
+                    and alternative["rollout_mean_food_collected"] >= current["rollout_mean_food_collected"]
+                    and alternative["collects_food_now"] >= current["collects_food_now"]
+                    and alternative["collects_capsule_now"] >= current["collects_capsule_now"]
+                    and alternative["wins_now"] >= current["wins_now"]
+                    and alternative["rollout_surviving_capture_probability"]
+                        >= current["rollout_surviving_capture_probability"]
+                )
 
-    # A food-only anti-stall rule must not block a productive chase.
-    # Otherwise preserve the existing least-visited safe-move rule.
-    if strategy_mode == "collect_food" and stalled_turns >= 2 and zero_risk:
-        min_visits = min(c["visits_since_food"] for c in allowed)
-        allowed = [c for c in allowed if c["visits_since_food"] == min_visits]
+            allowed = [
+                current for current in zero_risk
+                if not any(better_unvisited(other, current) for other in zero_risk)
+            ]
+        else:
+            min_visits = min(c["visits_since_food"] for c in zero_risk)
+            allowed = [
+                c for c in zero_risk
+                if c["visits_since_food"] == min_visits
+                or c["collects_food_now"] or c["collects_capsule_now"]
+            ]
 
     evidence = {
         "objective": objective,
-        "strategy_mode": strategy_mode,
         "observation": {
             "version": observation.version,
             "player": observation.player.model_dump(mode="json"),
@@ -236,10 +241,12 @@ async def play_game(
             rollout_note = (
                 f" [rollout={rollout.horizon_turns}t "
                 f"deaths={estimate.deaths}/{rollout.samples_per_action} "
-                f"captures={estimate.samples_with_ghost_capture}/{rollout.samples_per_action}]"
+                f"captures={estimate.samples_with_ghost_capture}/{rollout.samples_per_action} "
+                f"surviving_captures={estimate.samples_with_surviving_capture}/{rollout.samples_per_action}]"
             )
         # Keep the ID visible even if the request times out after committing.
-        mode_note = " [CHASE]" if evidence["strategy_mode"] == "chase_scared_ghosts" else ""
+        selected = next(c for c in evidence["candidates"] if c["action"] == choice.action.value)
+        mode_note = " [GHOST OPPORTUNITY]" if "scared_ghost_target" in selected else ""
         print(
             f"v{observation.version}: {choice.action.value} — {choice.reason} "
             f"[command_id={command_id}]{rollout_note}{mode_note}",
@@ -325,24 +332,28 @@ def _ollama_choice(model: str, evidence: dict[str, Any]) -> MoveChoice:
             {
                 "role": "system",
                 "content": (
-                    "Choose exactly one action from allowed_actions to pursue the objective. "
-                    "Use the supplied candidate facts; do not infer alternate routes or invent food. "
+                    "Choose exactly one action from allowed_actions to pursue the supplied objective. "
+                    "For a win mission, clearing all food while staying alive is the goal. "
+                    "If an allowed move wins_now, take it for a win mission. "
+                    "Do not replace the objective with a ghost-chasing mission. "
+                    "Use the supplied evidence; do not invent routes, food, or safety. "
                     + (
-                        "Prefer survival: compare rollout death probability; "
-                        "it is a finite-sample estimate under a heuristic future policy, not a guarantee. "
-                        "Among similarly safe moves prefer food and short routes; consider capsules. "
+                        "Compare exact one-turn death risk and rollout death probabilities first. "
+                        "These sampled estimates assume a heuristic future policy, not guaranteed safety. "
+                        "Among similarly safe moves prefer rollout wins, food collected, immediate food, "
+                        "and progress along short food routes. Consider helpful capsules. "
+                        "Scared ghosts are optional bonus opportunities. A capture can be followed by death: "
+                        "use rollout_surviving_capture_probability, not raw capture probability or score alone. "
+                        "Never take extra death risk or sacrifice meaningful food progress merely for ghost points. "
+                        "If capture probability is zero within the horizon, do not detour just to pursue a distant ghost. "
                         if "rollout" in evidence else
-                        "Prefer immediate food collection, then a short path to food, and consider ghosts "
-                        "and capsules. "
+                        "Compare one-turn death risk, immediate food and routes toward food. "
+                        "Without rollout evidence, consider a nearby scared ghost only if it does not "
+                        "delay mission progress or add immediate risk. "
                     )
-                    + "scared_timer=0 means an active ghost, not a scared ghost. "
-                    + ("Zero exact one-turn death probability covers only this turn. " if "rollout" in evidence else
-                       "Zero modeled death probability covers only this turn. ")
-                    + "Follow strategy_mode. If chase_scared_ghosts, pursue the supplied target "
-                    "before ordinary food and prefer higher rollout capture probability, "
-                    "then shorter distance. ghost_index is one-based. The ghost can move; check its scared_timer. "
-                    "Do not chase active ghosts or sacrifice survival. "
-                    "In collect_food mode avoid unnecessary Stop and revisiting cells without food. "
+                    + "scared_timer=0 means an active ghost. A scared ghost can move and its timer expires; "
+                    "an eaten ghost respawns active. ghost_index is one-based. "
+                    "Re-evaluate every move; avoid unnecessary Stop and repeated cells without food progress. "
                     "Return JSON with action and a factual rationale of at most 120 characters."
                 ),
             },

@@ -92,10 +92,13 @@ dropped to hide inference latency.
 
 The agent now supplies compact candidate facts, including next position,
 immediate food, short route preview, one-turn risk and visits since the last
-food. If any zero-modeled-risk moves exist, only those are eligible; after
-two turns without food, least-visited eligible cells are preferred outside
-the scared-ghost chase mode. If all
-moves are risky, all remain available. This is a bounded action guardrail,
+food. If any zero-modeled-risk moves exist, only those are eligible. After
+two turns without progress, the anti-stall filter removes a visited move
+only when a less-visited eligible alternative is no worse on sampled risk,
+win/food progress, immediate food/capsule/win and surviving capture evidence.
+With lookahead disabled it uses visit counts while retaining immediate
+food/capsule opportunities. If all moves are immediately risky, all remain
+available. This is a bounded action guardrail,
 not a proof of safety or of eventual victory. The model still selects an
 allowed move; invalid or blocked choices stop before mutation. The old
 unrestricted Mistral run is not a matched baseline for a new model plus
@@ -107,20 +110,21 @@ The MCP server exposes a read-only `evaluate_actions` tool. For each legal
 first action it runs 64 sampled trajectories of up to five full player/ghost
 turns against cloned engine states. Ghost moves are sampled uniformly from
 the engine's legal moves using private RNGs. Future player moves use a
-deterministic continuation policy that avoids nearby active ghosts, pursues
-reachable scared ghosts, and otherwise seeks the nearest food. This is a proxy for future LLM decisions, not a
-prediction of what the LLM will actually do.
+deterministic continuation policy that avoids nearby active ghosts, seeks
+winning/food progress, and considers nearby scared ghosts only as a
+tie-breaker between equally good food moves. This is a proxy for future LLM
+decisions, not a prediction of what the LLM will actually do.
 
-The response includes the observed game ID/version, seed, horizon, sample
-count, continuation policy, deaths, wins, mean food collected, mean score
-delta, samples with a ghost capture and mean ghosts eaten per action. The
-agent gets death and capture probabilities (event count / samples), food,
-score and win evidence. The exact one-turn survival guardrail remains
-unchanged; the tactical chase rule below uses sampled death counts to avoid
-preferring a chase with higher estimated risk. The local model still
-chooses the live move from eligible actions. Zero sampled
-deaths is not proof of safety. Rollouts do not advance the game, consume the
-live ghost RNG, publish GUI frames or create action receipts.
+The response includes observed game ID/version, seed, horizon, sample count,
+continuation policy, deaths, wins, mean food collected, mean score delta,
+samples with a ghost capture, samples with a capture and no death by the
+horizon, and mean ghosts eaten per action. The agent gets the corresponding
+probabilities (event count / samples), food, score and win evidence. The
+exact one-turn survival guardrail remains unchanged; multi-turn estimates
+are advisory, not a hard action restriction. The model still chooses the live
+move from eligible actions according to the mission. Zero sampled deaths
+is not proof of safety. Rollouts do not advance the game, consume the live
+ghost RNG, publish GUI frames or create action receipts.
 
 Restart the MCP server after updating. Default parameters are equivalent to:
 
@@ -130,35 +134,38 @@ uv run python -m gamefoundry.llm_agent --model qwen3:4b \
 ```
 
 Use `--rollout-samples 32` to trade precision for speed, or
-`--lookahead-turns 0` for the previous one-turn-only baseline. Compare
+`--lookahead-turns 0` to compare the current agent without rollouts. Compare
 fresh episodes with the same model, layout and ghost seed; multiple matched
 seeds are needed to measure win-rate improvement. The horizon is limited to
 eight turns and the sample count to 128 per action.
 
-## Capsule tactics: chase scared ghosts
+## Capsule tactics: optional ghost-capture opportunities
 
-When a capsule activates scared timers, the player should pursue reachable
-scared ghosts rather than keep greedily collecting food. The shared chase
-planner uses reverse BFS to the ghost's current collision cells, correctly
-handling half-cell positions and walls. A pursuit must make progress and
-leave a two-turn expiry buffer (immediate contact can use the last scared
-turn). This is a stationary-target distance estimate, not a moving-ghost
-intercept guarantee.
+For a win mission, clearing food while surviving is the objective; ghost
+points are optional. A capsule does not switch the agent to a different
+mission or force a chase. The shared chase planner provides reverse-BFS
+distance to the ghost's current collision cells, handling half-cell
+positions and walls. An approach must make progress and leave a two-turn
+expiry buffer (immediate contact can use the last scared turn). This is
+a stationary-target distance estimate, not an intercept guarantee.
 
-A chase is preferred only within zero-one-turn-risk moves tied for the lowest
-sampled death count. Safe immediate victory takes priority, followed by
-immediate scared-ghost capture and improving chase moves. Chase moves bypass
-the food-only anti-stall filter; when no eligible pursuit exists the normal
-food/anti-stall policy resumes. The LLM gets the target, timer, distance,
-simulated ghost-capture probability and score evidence. The rollout proxy also
-pursues scared ghosts and uses actual engine capture flags, not score-based
-guesswork. Logs show `[CHASE]` and `captures=N/64` (sample trajectories with
-at least one capture, not the live capture count).
+The LLM compares the actual objective, exact immediate risk, sampled
+longer-horizon risk, win/food progress, capsule opportunities and ghost
+capture evidence. It is instructed not to detour for an unsupported distant
+capture, sacrifice meaningful food progress or accept extra risk merely for
+ghost points. A ghost target is never a mandatory action filter. The
+continuation policy also prioritizes food before nearby capture. Engine
+capture flags distinguish raw captures from captures in trajectories that
+remain alive through the horizon (including wins); neither probability
+guarantees eventual victory. Logs show `captures=N/64`,
+`surviving_captures=M/64`, and `[GHOST OPPORTUNITY]` only when the selected
+move approaches an eligible scared target. This marker is evidence about
+the move, not a strategy mode or a claim that a live ghost was eaten.
 
-Capture is not guaranteed: ghosts move, timers expire and an eaten ghost
-respawns active. Even capture trajectories can later end in loss. Restart
-both the MCP server and agent after this change; the rollout schema/policy
-version changed. The actual engine remains authoritative.
+Restart both the MCP server and agent after this change; the rollout schema
+and policy version changed. Ghosts move, timers expire and an eaten ghost
+respawns active. The actual engine remains authoritative. Model judgments
+may still be wrong; matched live evaluation is required.
 
 ## Optional browser spectator
 

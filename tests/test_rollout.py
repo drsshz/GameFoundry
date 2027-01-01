@@ -76,7 +76,23 @@ class RolloutTests(unittest.TestCase):
         self.assertEqual(future[Action.NORTH].mean_food_collected, 3)
         self.assertEqual(future[Action.WEST].samples_with_ghost_capture, 64)
         self.assertEqual(future[Action.WEST].mean_ghosts_eaten, 1)
+        self.assertEqual(future[Action.WEST].samples_with_surviving_capture, 64)
         self.assertEqual(future[Action.EAST].samples_with_ghost_capture, 0)
+
+    @patch("gamefoundry.rollout.continuation_action", return_value="East")
+    def test_capture_followed_by_death_is_not_surviving_capture(self, _):
+        class CaptureThenLoss(FixtureState):
+            def generateSuccessor(self, index, action):
+                state = super().generateSuccessor(index, action)
+                if index == 0 and state.turn == 1 and action == "East":
+                    state.data._eaten = [False, True]
+                return state
+
+        result = self.estimate(CaptureThenLoss())
+        east = next(c for c in result.candidates if c.action == Action.EAST)
+        self.assertEqual(east.samples_with_ghost_capture, 64)
+        self.assertGreater(east.deaths, 0)
+        self.assertEqual(east.samples_with_surviving_capture, 64 - east.deaths)
 
     @patch("gamefoundry.rollout.continuation_action", return_value="East")
     def test_reproducibility_and_no_live_mutation(self, _):
@@ -109,7 +125,7 @@ class RolloutTests(unittest.TestCase):
     def test_contract_rejects_impossible_counts_and_duplicate_actions(self):
         candidate = RolloutCandidate(action=Action.EAST, deaths=65, wins=0,
                                      mean_food_collected=0, mean_score_delta=0,
-                                     samples_with_ghost_capture=0, mean_ghosts_eaten=0)
+                                     samples_with_ghost_capture=0, samples_with_surviving_capture=0, mean_ghosts_eaten=0)
         kwargs = dict(game_id="fixture", observed_version=0, horizon_turns=5,
                       samples_per_action=64, seed=0)
         with self.assertRaises(ValidationError):
@@ -118,6 +134,14 @@ class RolloutTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             RolloutAssessment(**kwargs, candidates=[
                 valid.model_copy(update={"samples_with_ghost_capture": 65})
+            ])
+        with self.assertRaises(ValidationError):
+            RolloutAssessment(**kwargs, candidates=[
+                valid.model_copy(update={"samples_with_surviving_capture": 1})
+            ])
+        with self.assertRaises(ValidationError):
+            RolloutAssessment(**kwargs, candidates=[
+                valid.model_copy(update={"samples_with_ghost_capture": 1})
             ])
         with self.assertRaises(ValidationError):
             RolloutAssessment(**kwargs, candidates=[valid, valid])

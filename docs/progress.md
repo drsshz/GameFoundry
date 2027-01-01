@@ -435,3 +435,45 @@ Base: `e3df40439e76dcefc5837977d4b640a91fe1b813`.
   risk rule. Do not equate capture likelihood with safety.
 - Next: target Mac native UI + Qwen3 verify post-capsule chase and measure
   win rate and latency over matched seeds. No guaranteed victory or capture.
+
+## 2027-01-01 — Mission-first capsule tactics (corrective change)
+
+Status: Implemented, regression-tested and checked against the supplied
+headless engine. User reported that v2 pursued ghosts blindly after a
+capsule, ignoring the mission. Live model verification remains pending.
+Base: `6bc6c100568511200c43049074cd302f49179ddd`.
+
+- Removed the mandatory chase strategy mode and pursuit-only action filter.
+  Keep ghost distance/timer evidence alongside immediate win, food, capsule,
+  one-turn and rollout risk, and simulated win/food/score evidence. Prompt
+  prioritizes the supplied mission: for a win objective, survive and clear
+  food; ghost points only when there is a justified opportunity without
+  extra risk or meaningful detour. The local LLM selects eligible moves.
+- Exact one-turn safety guardrail retained. The anti-stall filter with
+  rollouts only removes revisits when a less-visited safe alternative is no
+  worse on sampled death, win/food progress, immediate food/capsule/win, and
+  surviving capture evidence. With lookahead disabled, retain immediate
+  food/capsule opportunities in addition to least-visited eligible moves.
+  Multi-turn estimates remain advisory, not an exact safety bound.
+- Continuation policy v3 puts nearby ghost capture behind food progress;
+  only a close capture opportunity breaks an otherwise equal food choice.
+  Added count/probability of captures in trajectories alive at the horizon
+  (including terminal wins). A capture followed by a loss is not counted
+  as a surviving capture. Old rollout payloads are incompatible; restart
+  both processes. No dependencies/model changes.
+- 72/72 unit/local HTTP tests passed on Linux Python 3.12.16; source
+  compilation and diff checks passed. Regression tests include distant
+  chase versus food in mock agent loop, immediate capture without forced
+  pursuit, avoiding a riskier anti-stall alternative, expired timer,
+  capture followed by death, and food-first continuation.
+- Direct originalClassic seed-42 engine check (MCP registration stub):
+  capsule v21, timers 39. All three safe actions North/West/Stop available.
+  Five-turn 64-sample estimates: death counts all 0, mean food 5/3/4,
+  capture counts all 0; North's stationary ghost target was still 24
+  steps away after moving. Evaluation took 0.480 s, with observation,
+  live RNG and receipts unchanged. Deterministic mission-first proxy
+  collected ten food over the next ten turns (209 -> 199), game
+  ongoing at v31. This is not a live LLM result or a win-rate estimate.
+- Next: restart both processes on Mac and observe Qwen3 under the same
+  objective, model, layout and seed. Collect matched full-episode outcomes;
+  the new prompt does not guarantee sound model decisions.
