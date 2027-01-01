@@ -9,6 +9,12 @@ agent loop and verification, not the original game engine or assets.
 The architecture is **one LLM agent + one MCP game server**. No hosted
 inference, model training, or GPU is required for this workflow.
 
+![GameFoundry gameplay demo](docs/assets/gameplay.gif)
+
+*Actual engine gameplay rendered with GameFoundry's spectator: 24 turns on
+`smallClassic` using a deterministic decision policy (ghost seed 42). This
+is an illustrative playback, not a live LLM recording or a win-rate benchmark.*
+
 ## Architecture at a glance
 
 ```mermaid

@@ -399,3 +399,23 @@ Base: `6b449798de4c161467cef7209e9a2d28cc794da5`.
 - Next: `git pull --ff-only`, `uv sync --locked`, run the retained tests
   on the user's Python 3.13 target and restart the game server/agent for
   native full-board play. Continue matched live evaluation.
+
+## 2027-01-01 — README gameplay animation
+
+Status: Demo recorded and GIF validated (documentation only).
+
+- Captured 25 real committed engine observations (initial state plus 24
+  version-checked actions), using the locally supplied `smallClassic`
+  engine and ghost seed 42. A deterministic selector ranked the existing
+  harness's allowed candidates using exact risk, 5-turn/64-sample rollouts,
+  food progress and visit history; no model was invoked.
+- Food remaining decreased from 55 to 32; score reached 206 at version 24
+  and status was ongoing. The clip is not a full episode or win-rate result.
+- Executed the existing spectator's Canvas render function on the recorded
+  snapshots to produce a looping 760 × 422 GIF (31 frames, 6.2 seconds).
+  Verified the generated file and inspected a rendered frame.
+- Linux Python 3.12.16; pinned MCP SDK, native display and Ollama unavailable.
+  The game server's tool registration was stubbed; actual engine transitions
+  and action receipts ran directly. No game code or dependencies changed.
+- Next: optionally replace with a live local-model native-GUI recording
+  after target Mac verification.
