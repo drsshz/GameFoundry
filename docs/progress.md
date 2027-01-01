@@ -437,3 +437,16 @@ Status: Redundant browser viewer removed; retained unit tests passed.
   not verified in this environment.
 - Next: pull on the target Mac, verify the pinned runtime and record a short
   native-GUI gameplay clip.
+
+## 2027-01-01 — Native gameplay GIF
+
+Status: User-provided macOS recording converted and README asset replaced.
+
+- Selected a clean 32-second excerpt showing food collection and a capsule
+  activation; excluded desktop transitions and other windows. Cropped to
+  gameplay and score, scaled to 760 × 318, encoded at 12 fps and 2.5×
+  playback speed. The 154-frame looping GIF lasts 12.83 seconds (357499 bytes).
+- Inspected representative frames and validated the GIF. Source recording
+  does not establish a terminal result or independently identify the model;
+  the clip is not a matched benchmark. Original recording not committed.
+- No runtime or dependency changes. Full-board live evaluation remains pending.

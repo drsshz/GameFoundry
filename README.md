@@ -11,10 +11,9 @@ inference, model training, or GPU is required for this workflow.
 
 ![GameFoundry gameplay demo](docs/assets/gameplay.gif)
 
-*Historical engine playback (24 turns on `smallClassic`, ghost seed 42),
-recorded with the now-retired browser viewer and a deterministic decision
-policy. The supported runtime viewer is the original native GUI. A live
-LLM/native-GUI recording is pending.*
+*Actual `smallClassic` gameplay recorded from the original native GUI on
+macOS. A gameplay excerpt, cropped to the game window and accelerated 2.5×
+for the README; not a full episode or a win-rate benchmark.*
 
 ## Architecture at a glance
 
