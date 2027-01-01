@@ -477,3 +477,39 @@ Base: `6bc6c100568511200c43049074cd302f49179ddd`.
 - Next: restart both processes on Mac and observe Qwen3 under the same
   objective, model, layout and seed. Collect matched full-episode outcomes;
   the new prompt does not guarantee sound model decisions.
+
+## 2027-01-01 — Documentation refresh (current single-agent architecture)
+
+Status: Documentation updated and checked against the current source.
+Base: `de69e88320c1799a059ac815fa7b1f606c3bff63`.
+No source, dependency, model or game behavior changes.
+
+- Reworked README around the current single-LLM/MCP workflow with setup,
+  native viewer/headless launch, CLI defaults, smoke checks, architecture,
+  evaluation provenance and honest limitations.
+- Added [architecture.md](architecture.md): AI model versus agent versus
+  agent harness; tool boundaries and five actual MCP tools; state ownership,
+  game ID/version, static map caching, transaction and receipt semantics,
+  context/memory, structured model output, loop and failure handling.
+- Added [risk-analysis.md](risk-analysis.md): exact one-turn probability
+  tree, weighted branch mathematics versus naive leaf counting, actual
+  ghost movement/collision/timer/capsule rules, per-first-action BFS,
+  finite-horizon Monte Carlo, capture-and-survival metric and optional
+  mission-first ghost tactics. Distinguishes reverse-BFS ghost targeting
+  from the existing per-first-action food planner.
+- Moved legacy A2A launch/benchmark information to
+  [historical-a2a.md](historical-a2a.md). Explicitly separated historical
+  deterministic specialists and benchmark results from live LLM workflow.
+- Verified current implementation file hashes against the GitHub base,
+  ran the risk guide's pure-Python example (death probability 1/3;
+  three evaluated branches, one lethal), checked relative links and
+  Markdown fences, and reran 72/72 unit/local HTTP tests on Linux Python
+  3.12.16 (MCP 1.29.0, Pydantic 2.13.4 installed here, different from
+  repository pins). The read-only MCP guide example and latest native
+  GUI/Qwen3/pinned-SDK target run were not run in this documentation step.
+- Documented known limitations: no persistent command receipts or
+  authentication, version-only mutation precondition and restart race,
+  conditional sampled risk, no independent model quality verifier, and
+  absence of matched live-model win-rate claims.
+- Next: target Mac live verification and matched full-episode evaluation;
+  do not infer quality improvement from the documentation or unit tests.

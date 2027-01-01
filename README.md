@@ -1,317 +1,230 @@
 # GameFoundry
 
-GameFoundry is a local maze-game lab for learning the MCP tool boundary and
-LLM-driven gameplay. The primary workflow is now a **single local LLM player**:
-MCP owns the game state and action execution; route and risk algorithms supply
-local evidence; the model chooses the move. No A2A services are required.
+A local maze-game engineering lab for understanding **Model Context Protocol
+(MCP), LLM agents, agent harnesses, search, uncertainty, and reliable action
+execution**. A local Ollama model plays the user's existing Berkeley CS188
+game engine through MCP. GameFoundry supplies the adapter, decision evidence,
+agent loop and verification, not the original game engine or assets.
 
-## Final workflow: one LLM agent + MCP
+The primary workflow is **one LLM agent + one MCP game server**. No A2A service,
+hosted inference, model training, or GPU is required for this workflow.
 
-Use the setup below, and start the MCP server in one terminal:
+## Architecture at a glance
 
-```bash
-uv run python -m gamefoundry.mcp_server
+```mermaid
+flowchart LR
+    U["User objective"] --> H["Agent harness<br/>llm_agent.py"]
+    H -->|"Local JSON request"| L["Ollama LLM<br/>select action"]
+    L -->|"MoveChoice"| H
+    H -->|"Local functions"| A["BFS · exact risk<br/>ghost opportunity"]
+    A -->|"Candidate evidence"| H
+    H -->|"MCP read / simulate / act"| M["MCP server<br/>authoritative state"]
+    M -->|"Versioned observations / receipts"| H
+    M --> E["Local game engine"]
+    E -->|"Committed transitions"| M
+    M -->|"Committed frames"| G["Native viewer"]
 ```
 
-In a second terminal, ensure local Ollama is running and select the exact name
-of a locally installed, non-cloud model from `ollama list`:
+- **AI model:** Qwen3 or another installed local Ollama model chooses an action
+  using the user objective and structured evidence.
+- **Agent harness:** the runtime owns the observe–decide–act loop, tool
+  orchestration, context/memory, validity checks, timeouts and receipt handling.
+- **AI agent:** the model plus that harness, working toward an objective.
+- **MCP server:** the tool boundary to the authoritative game state and the
+  actual engine transition. The LLM does not execute game code or issue MCP
+  calls directly; the harness invokes the tools.
+- **Risk analysis:** deterministic exact one-turn enumeration plus sampled
+  multi-turn rollouts. Neither algorithm is another autonomous agent.
 
-```bash
-ollama list
-uv run python -m gamefoundry.llm_agent \
-  --model YOUR_LOCAL_MODEL \
-  --objective "Win by collecting food while surviving."
-```
+### Read the implementation
 
-Replace `YOUR_LOCAL_MODEL` with that exact model name. The agent does not pull
-a model or call a hosted provider. Use only a local model (not a cloud alias).
-The model chooses one legal action per turn with schema-constrained JSON; the
-program validates it and supplies the authoritative version and command ID.
-It then uses the committed receipt as the next observation. The board is read
-once; the last eight committed moves are included to help avoid oscillation.
-The existing route and one-turn risk algorithms are called locally.
+| Guide | What it explains |
+|---|---|
+| [MCP, AI agents and the agent harness](docs/architecture.md) | Architecture, contracts, complete decision lifecycle, tool examples, memory, idempotency, safeguards and failure handling |
+| [Risk analysis and search](docs/risk-analysis.md) | Exact probability tree, ghost movement rules, BFS, Monte Carlo mathematics, capsule tactics, mission-first decisions and limitations |
+| [Engineering progress](docs/progress.md) | Milestones, verification, decisions, failures and next steps |
+| [Historical A2A experiment](docs/historical-a2a.md) | Optional deterministic specialist services and historical benchmark commands; not required for the LLM player |
 
-Only one player should control the MCP process during a run; restart the game
-server for a fresh episode. By default the loop runs until win/loss, user
-interrupt or an error. Optional `--max-turns` and `--deadline-seconds` are
-only for explicitly bounded experiments. Each MCP tool call still has a
-30-second timeout, and Ollama requests retain their 120-second HTTP timeout.
-On an unconfirmed action, inspect its printed command
-ID with MCP `get_action_receipt`; there is no automatic mutation retry.
-Cancelling the loop stops new actions, but an in-flight local HTTP model call
-may finish in the background before Python exits. No win-rate improvement is
-assumed or measured yet.
+## Run locally
 
-## Watch using the bundled CS188 graphics UI (recommended)
+### 1. Set up
 
-The existing UC Berkeley CS188 graphics display is reused directly from the
-user's local `vendor/pacman` installation; no game assets are bundled or
-redistributed by GameFoundry. Start a fresh MCP process with its native UI:
-
-```bash
-GAMEFOUNDRY_LAYOUT=smallClassic GAMEFOUNDRY_GHOST_SEED=42 \
-  uv run python -m gamefoundry.mcp_server --gui
-```
-
-The Tk window runs on the main thread; MCP serves requests in a daemon thread.
-Committed player and individual ghost transitions are forwarded to the existing
-display in order. With the window open, run an agent in a second terminal:
-
-```bash
-uv run python -m gamefoundry.llm_agent \
-  --model qwen3:4b --objective "Collect food while avoiding ghosts"
-```
-
-Use a model already installed in local Ollama. In the Qwen3 request, thinking
-is disabled to keep structured responses bounded. The native UI requires a
-working local Tkinter installation (check with `uv run python -m tkinter`).
-Stop the agent before closing the GUI; closing the window terminates the
-in-memory game and its background server. Omit `--gui` for headless operation.
-If using a non-default MCP port, set the same `GAMEFOUNDRY_MCP_SERVER_URL` in
-both terminals.
-
-For the full-size bundled board, a new episode can use:
-
-```bash
-GAMEFOUNDRY_LAYOUT=originalClassic GAMEFOUNDRY_GHOST_SEED=42 \
-  uv run python -m gamefoundry.mcp_server --gui --zoom 1.0 --frame-time 0.4
-```
-
-The original board is 28 x 27 with 229 food pellets and four ghosts. The agent
-runs without a default turn cap or total deadline, so it can play until
-win/loss even on the full board. This does not guarantee eventual victory.
-Use explicit limits when collecting comparable benchmark samples. To keep the
-small layout but enlarge the window, use `--zoom 2` instead. Reduce zoom if
-the window does not fit the screen. The default 0.4-second player animation
-uses approximately 30 interpolation samples per second on the existing
-renderer; `--frame-time 0` restores instant movement. Ghost updates retain
-the bundled renderer's behavior. Changing animation or zoom affects display
-only: one model inference and MCP action per turn still set the game cadence.
-Longer animation can lag behind a faster agent; no moves are fabricated or
-dropped to hide inference latency.
-
-The agent now supplies compact candidate facts, including next position,
-immediate food, short route preview, one-turn risk and visits since the last
-food. If any zero-modeled-risk moves exist, only those are eligible. After
-two turns without progress, the anti-stall filter removes a visited move
-only when a less-visited eligible alternative is no worse on sampled risk,
-win/food progress, immediate food/capsule/win and surviving capture evidence.
-With lookahead disabled it uses visit counts while retaining immediate
-food/capsule opportunities. If all moves are immediately risky, all remain
-available. This is a bounded action guardrail,
-not a proof of safety or of eventual victory. The model still selects an
-allowed move; invalid or blocked choices stop before mutation. The old
-unrestricted Mistral run is not a matched baseline for a new model plus
-guardrail combination.
-
-## Multi-turn Monte Carlo risk (default)
-
-The MCP server exposes a read-only `evaluate_actions` tool. For each legal
-first action it runs 64 sampled trajectories of up to five full player/ghost
-turns against cloned engine states. Ghost moves are sampled uniformly from
-the engine's legal moves using private RNGs. Future player moves use a
-deterministic continuation policy that avoids nearby active ghosts, seeks
-winning/food progress, and considers nearby scared ghosts only as a
-tie-breaker between equally good food moves. This is a proxy for future LLM
-decisions, not a prediction of what the LLM will actually do.
-
-The response includes observed game ID/version, seed, horizon, sample count,
-continuation policy, deaths, wins, mean food collected, mean score delta,
-samples with a ghost capture, samples with a capture and no death by the
-horizon, and mean ghosts eaten per action. The agent gets the corresponding
-probabilities (event count / samples), food, score and win evidence. The
-exact one-turn survival guardrail remains unchanged; multi-turn estimates
-are advisory, not a hard action restriction. The model still chooses the live
-move from eligible actions according to the mission. Zero sampled deaths
-is not proof of safety. Rollouts do not advance the game, consume the live
-ghost RNG, publish GUI frames or create action receipts.
-
-Restart the MCP server after updating. Default parameters are equivalent to:
-
-```bash
-uv run python -m gamefoundry.llm_agent --model qwen3:4b \
-  --lookahead-turns 5 --rollout-samples 64
-```
-
-Use `--rollout-samples 32` to trade precision for speed, or
-`--lookahead-turns 0` to compare the current agent without rollouts. Compare
-fresh episodes with the same model, layout and ghost seed; multiple matched
-seeds are needed to measure win-rate improvement. The horizon is limited to
-eight turns and the sample count to 128 per action.
-
-## Capsule tactics: optional ghost-capture opportunities
-
-For a win mission, clearing food while surviving is the objective; ghost
-points are optional. A capsule does not switch the agent to a different
-mission or force a chase. The shared chase planner provides reverse-BFS
-distance to the ghost's current collision cells, handling half-cell
-positions and walls. An approach must make progress and leave a two-turn
-expiry buffer (immediate contact can use the last scared turn). This is
-a stationary-target distance estimate, not an intercept guarantee.
-
-The LLM compares the actual objective, exact immediate risk, sampled
-longer-horizon risk, win/food progress, capsule opportunities and ghost
-capture evidence. It is instructed not to detour for an unsupported distant
-capture, sacrifice meaningful food progress or accept extra risk merely for
-ghost points. A ghost target is never a mandatory action filter. The
-continuation policy also prioritizes food before nearby capture. Engine
-capture flags distinguish raw captures from captures in trajectories that
-remain alive through the horizon (including wins); neither probability
-guarantees eventual victory. Logs show `captures=N/64`,
-`surviving_captures=M/64`, and `[GHOST OPPORTUNITY]` only when the selected
-move approaches an eligible scared target. This marker is evidence about
-the move, not a strategy mode or a claim that a live ghost was eaten.
-
-Restart both the MCP server and agent after this change; the rollout schema
-and policy version changed. Ghosts move, timers expire and an eaten ghost
-respawns active. The actual engine remains authoritative. Model judgments
-may still be wrong; matched live evaluation is required.
-
-## Optional browser spectator
-
-Keep the MCP server running and start the read-only local spectator in another
-terminal:
-
-```bash
-uv run python -m gamefoundry.spectator
-```
-
-Open [http://127.0.0.1:8765](http://127.0.0.1:8765) in a browser, then run
-the LLM agent in a third terminal. The spectator displays the actual board,
-player, ghosts, remaining food, score, status, direction and observation
-version; it does not operate the game or run a model. Decision explanations
-remain in the LLM agent's terminal. The browser polls live snapshots; very
-fast moves may skip intermediate frames. The spectator reconnects after MCP
-restarts. Use `--port` or `--interval` to change the viewer's local port
-or MCP polling period (default 0.5 seconds).
-
-Only one MCP game server should bind port 8000. If the port is occupied, stop
-the previous server in its own terminal before restarting for a fresh game.
-
-## Historical implementation (A2A experiment)
-
-The Strategy Coordinator previously delegated route and risk analyses over A2A.
-Those services and benchmarks remain available for the architecture comparison,
-but they are not required for the single-agent workflow. Neither deterministic
-specialist is an independent LLM agent.
-
-## Set up
-
-Use Python 3.13 and `uv`:
+Use Python 3.13 and `uv`. The project declares MCP 2.4.1 and Pydantic
+2.14.4; use the repository's `uv.lock`.
 
 ```bash
 uv sync
-cp .env.example .env
+test -f .env || cp .env.example .env
 ```
 
-Place the Berkeley CS188 Pac-Man files from the
-[official Project 1 page](https://inst.eecs.berkeley.edu/~cs188/fa26/projects/proj1/)
-in `vendor/pacman`. The folder is ignored by Git because the course files are a
-local dependency.
-
-Set `.env` to the layout and endpoint URLs you want. The defaults use
-`smallClassic.lay`, MCP on port 8000, Strategy on 9997, Risk Analyst on 9998,
-and Route Planner on 9999. Set `GAMEFOUNDRY_GHOST_SEED` to a non-negative
-integer when you need repeatable local ghost behavior.
-
-## Optional: start the historical A2A services
-
-Run each service in its own terminal from the project root:
+Place the user's lawfully obtained Berkeley CS188 Pac-Man source files in
+`vendor/pacman` (see the [course project page](https://inst.eecs.berkeley.edu/~cs188/fa26/projects/proj1/)).
+The engine is a local dependency excluded from Git. The layout files should
+be in `vendor/pacman/layouts`. For the native viewer, confirm Tkinter works:
 
 ```bash
-uv run python -m gamefoundry.mcp_server
+uv run python -m tkinter
+ollama list
 ```
+
+Use an exact model name already installed in local Ollama (for example
+`qwen3:4b`). The agent does not pull models or require API keys. The inference
+URL is the local Ollama endpoint at `127.0.0.1:11434`; do not select a cloud
+model. Start Ollama locally if it is not already running.
+
+### 2. Start the game server (terminal 1)
 
 ```bash
-uv run python -m gamefoundry.route_planner_server
+GAMEFOUNDRY_MCP_SERVER_URL=http://127.0.0.1:8002/mcp \
+GAMEFOUNDRY_LAYOUT=originalClassic \
+GAMEFOUNDRY_GHOST_SEED=42 \
+uv run python -m gamefoundry.mcp_server --gui --zoom 1.0 --frame-time 0.4
 ```
+
+`originalClassic` is the larger supplied-engine layout (28 × 27, 229 initial food,
+four ghosts in the supplied engine). Use `smallClassic` for a quicker
+experiment. Omit `--gui` to run headlessly. The native UI reuses the supplied
+engine renderer; `--zoom` accepts 0.25–4 and `--frame-time` accepts 0–2
+seconds (zero means instant player movement). A longer animation can lag
+behind fast model decisions; it does not change game state.
+
+Use the same MCP URL in both terminals. The code defaults to port 8000 and
+`originalClassic.lay`; the supplied `.env.example` selects
+`smallClassic.lay`. The explicit URL above avoids the common port-8000
+conflict. If a port is already in use, stop the old server or choose a free
+port. One server process owns one in-memory game.
+
+### 3. Run the LLM agent (terminal 2)
 
 ```bash
-uv run python -m gamefoundry.risk_analyst_server
+GAMEFOUNDRY_MCP_SERVER_URL=http://127.0.0.1:8002/mcp \
+uv run python -m gamefoundry.llm_agent \
+  --model qwen3:4b \
+  --objective "Win by collecting all food while surviving." \
+  --lookahead-turns 5 \
+  --rollout-samples 64
 ```
 
-```bash
-uv run python -m gamefoundry.strategy_server
-```
+The normal agent runs until win/loss, user interruption, or a failure.
+There is no default turn cap or entire-mission deadline. It still has
+per-operation timeouts.
 
-The route and risk processes expose separate A2A Agent Cards. A normal mission
-uses `execution_mode="multi_agent"`; `inline_analysis` is an explicit no-A2A
-comparison mode, and `mcp_baseline` is the simple Manhattan-distance policy.
-Neither mode is an automatic fallback when a specialist is unavailable.
+| Option | Default | Purpose |
+|---|---|---|
+| `--model` | Required | Installed local Ollama model |
+| `--objective` | Win the game by collecting food while surviving. | Mission supplied to every decision |
+| `--lookahead-turns` | `5` | 0 disables rollout; 1–8 simulated full turns |
+| `--rollout-samples` | `64` | 1–128 trajectories per legal first action |
+| `--max-turns` | None | Optional 1–1000 live turns for a bounded experiment |
+| `--deadline-seconds` | None | Optional total deadline, >0 and ≤3600 seconds |
 
-## Check the implementation
+Use `--rollout-samples 32` to test a lower-cost estimate or
+`--lookahead-turns 0` for a one-turn-only comparison. These are configuration
+experiments, not guaranteed quality improvements.
 
-The pure planner, risk and policy tests do not need running services:
+The terminal prints the selected action, model rationale, command ID and
+sample counts, then the final engine status, version, score and food left.
+`[GHOST OPPORTUNITY]` means the selected move approaches an eligible scared
+target; it is not a forced chase mode or a claim that the ghost was captured.
+
+Stop the agent before closing the GUI. Restart the server for a fresh episode;
+restart both processes when the rollout contract changes.
+
+## How a single turn works
+
+1. Read `GameObservation` and cache the immutable board topology at startup.
+   Later observations normally come from committed action receipts.
+2. Ask the MCP server to simulate each legal first action for up to five full
+   turns, using 64 cloned trajectories per action by default.
+3. Compute local BFS routes, exact one-turn death risk and optional
+   scared-ghost opportunities. Assemble mission, candidate facts and recent
+   movement history.
+4. Send structured evidence and allowed-action schema to Ollama. A win mission
+   prioritizes survival and clearing food, not ghost points. The model
+   returns an action and short reason.
+5. Validate the choice. The harness generates a command ID and supplies the
+   current version to `apply_action`. The server validates and commits one
+   full player/ghost turn, then returns the new observation.
+6. Update short-term memory. Repeat until the engine reports win or loss.
+
+The exact one-turn guardrail excludes positive-risk actions when a
+zero-modeled-risk action exists. If all actions have immediate risk, all stay
+available. After two no-progress turns the harness can filter dominated
+revisits (details in the architecture guide). Sampled multi-turn risks remain
+estimates for comparison, not a proof of safety or a forced action.
+
+Capsule consumption does **not** change the mission. The LLM compares food,
+wins, risk, distance, remaining scared timer and the estimated probability
+of capturing a ghost **and surviving the simulated horizon**. Ghost capture
+is an optional opportunity. The rollout proxy also prioritizes food.
+
+## Inspect MCP and verify
+
+Run local unit tests (no running Ollama, GUI or game server required):
 
 ```bash
 uv run python -m unittest discover -s tests -v
 ```
 
-With all four services running, check MCP receipts, specialist A2A calls, and a
-one-turn Strategy mission:
+On an otherwise idle game server at the matching URL:
 
 ```bash
+GAMEFOUNDRY_MCP_SERVER_URL=http://127.0.0.1:8002/mcp \
+uv run python scripts/smoke_mcp_http.py
+
+GAMEFOUNDRY_MCP_SERVER_URL=http://127.0.0.1:8002/mcp \
 uv run python scripts/smoke_mcp_action.py
-uv run python scripts/smoke_specialists.py
-uv run python scripts/smoke_a2a.py
 ```
 
-For invalid-action and terminal-win checks, start a separate MCP process with
-the tiny one-food fixture on port 8001, then run its smoke script:
+The first lists tools and reads state. The second **commits a move** and checks
+duplicate-command receipts, lookup, stale-version and conflicting-payload
+rejection. Use a disposable episode; restart it before the LLM plays.
+See the [architecture guide](docs/architecture.md#inspect-a-rollout-without-moving)
+for a read-only rollout smoke example.
+
+## Optional read-only browser spectator
+
+Keep the MCP server running and start the spectator in a third terminal:
 
 ```bash
-GAMEFOUNDRY_LAYOUT_DIR=tests/fixtures \
-GAMEFOUNDRY_LAYOUT=one_food.lay \
-GAMEFOUNDRY_MCP_SERVER_URL=http://127.0.0.1:8001/mcp \
-uv run python -m gamefoundry.mcp_server
+GAMEFOUNDRY_MCP_SERVER_URL=http://127.0.0.1:8002/mcp \
+uv run python -m gamefoundry.spectator
 ```
 
-```bash
-GAMEFOUNDRY_MCP_SERVER_URL=http://127.0.0.1:8001/mcp \
-uv run python scripts/smoke_mcp_terminal.py
-```
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765). The spectator polls
+authoritative observations, reconnects after a server restart and never
+calls write tools. Its default MCP polling interval is 0.5 seconds; use
+`--port` or `--interval` to adjust. Rapid moves may skip visual snapshots.
+The native viewer instead receives ordered committed submove frames.
 
-## Benchmark
+## Verified status and honest limits
 
-The harness starts the needed local services and runs matched seeds. Architecture
-comparison uses the same route/risk policy for all three variants:
+- Latest gameplay change: [`de69e88`](https://github.com/drsshz/GameFoundry/commit/de69e88320c1799a059ac815fa7b1f606c3bff63),
+  mission-first capsule tactics and rollout continuation v3.
+- **72 tests passed** in the Linux/Python 3.12.16 development check on
+  2027-01-01. The target runtime is Python 3.13 with the repository's pinned
+  MCP SDK. The local verification environment used a different MCP SDK;
+  direct engine checks used a registration stub, not a live pinned-MCP run.
+- One user-reported `qwen3:4b` run on the small board won in 75 turns
+  with score 1375 (food remaining 0; roughly 41 seconds total). This is
+  a single historical episode, not a measured win rate.
+- On the supplied original board, a deterministic mission-first proxy
+  consumed a capsule at version 21, then collected ten food in ten turns.
+  The default rollout evaluation at that snapshot took 0.480 seconds
+  in an isolated engine check; this was not live Qwen3 inference or a full win.
+- Latest native GUI + pinned MCP + live Qwen3 full-board evaluation remains
+  pending. No claim of guaranteed victory, latency on the user's Mac, or
+  improved win rate is made. See [progress](docs/progress.md) for provenance.
 
-- **B0** runs analysis and the game adapter in one process.
-- **B1** uses MCP for reads/actions and runs route/risk analysis inline.
-- **B2** uses MCP for reads/actions and A2A for both specialist analyses.
+For a matched evaluation, use the same local model, layout, objective, ghost
+seed and explicit experimental limits across runs. Compare multiple episodes
+with lookahead off/on and, separately, different models. Record wins/losses,
+unfinished runs, food collected, scores, turns, errors and total duration.
+Do not conflate incomplete games with losses or use one success as a win rate.
 
-The separate policy comparison contrasts the Manhattan MCP baseline, inline
-route/risk analysis, and A2A route/risk analysis. Results include score, food,
-outcome, p50/p95/p99 mission and decision latency, throughput, call counts,
-stale conflicts, invalid actions, timeouts, child-service CPU time, per-process
-RSS high-water marks, and paired bootstrap intervals for the requested sample.
+The service is a local lab, not a production multi-tenant control plane.
+It has no authentication or durable game/receipt store. Keep it on loopback.
+See [reliability and limits](docs/architecture.md#5-reliability-and-limits).
 
-```bash
-uv run python scripts/benchmark_architecture.py \
-  --experiment both \
-  --seeds 0,1,2 \
-  --layout smallClassic \
-  --max-turns 25 \
-  --output benchmarks/results/architecture-report.json
-```
-
-The script requires its configured ports to be free. It records sample size and
-the limits of paired random seeds; it does not treat B2 as better by default.
-
-## State and risk limits
-
-One MCP process owns one in-memory game. Action receipts and command payloads
-support duplicate-safe retry and lookup while that process is alive; they are
-not durable across a restart. Separate games require separate MCP processes and
-configured ports.
-
-Risk is an exact enumeration for the candidate Pac-Man move and the following
-ghost turn, using the exposed ghost positions, directions, scared timers,
-capsules, `RandomGhost` legal-action rules, and collision tolerance. It is not a
-long-horizon forecast or a safety guarantee. The separate Monte Carlo tool
-provides a conditional finite-horizon estimate, not exact future risk. The engine's actual transition is
-always authoritative.
-
-The historical A2A workflow uses deterministic algorithms. The single-player
-workflow uses an installed local Ollama model for move selection; the model is
-not trained or fine-tuned by this project.
+The earlier A2A services and benchmark scripts are preserved as an
+[optional historical experiment](docs/historical-a2a.md).
