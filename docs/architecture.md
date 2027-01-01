@@ -317,9 +317,9 @@ a syntactically valid move may still be a poor strategic decision.
 | Evaluation/termination | Engine status, final version/score/food, optional turn/time limits; tests |
 
 The agent does not use a general-purpose framework such as LangGraph for
-this path. There is no separate planner LLM, verifier LLM or independently
-autonomous A2A agent. The existing deterministic historical A2A path is
-documented [separately](historical-a2a.md).
+this path. There is no separate planner LLM, verifier LLM or autonomous specialist
+service. All decision evidence is supplied by the single harness and game
+server.
 
 ## 5. Reliability and limits
 

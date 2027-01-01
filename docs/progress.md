@@ -1,163 +1,11 @@
-# GameFoundry Progress
+# GameFoundry engineering progress
 
-Updated: 2026-12-28
-
-## Scope and current architecture
-
-- Canonical architecture: `GameFoundry_A2A_MCP_Proposal.md`, v0.3.
-- Work follows Phases 1–7. Phase 8 (local Ollama comparison) is optional and is
-  deferred. No hosted model or paid API is used.
-- Strategy Coordinator owns the bounded mission, reads and commits through MCP,
-  and delegates route planning and ghost-risk analysis over A2A.
-- Food Route Planner and Ghost Risk Analyst each have their own Agent Card and
-  do substantive deterministic analysis from supplied snapshot/map data.
-- No Observer or Action forwarding A2A agent remains in the current code.
-- `inline_analysis` is an explicit architecture baseline. `multi_agent` does not
-  fall back to local specialist code when either A2A service fails.
-
-## Environment and evidence limits
-
-- Host: Linux x86_64; 9 reported CPUs; 9.7 GiB RAM.
-- System Python: 3.12.16; Pydantic 2.13.4; pydantic-settings 2.15.0.
-- Project virtual environment Python: 3.13.5, but its project packages are not
-  installed. `a2a-sdk` is not available in the system or project interpreter.
-- `uv` is 0.13.15. `uv run --offline` could not resolve the locked
-  `numpy==2.5.5` wheel because it is not cached. Therefore MCP/A2A HTTP
-  integration and the benchmark harness were not run in this workspace.
-- The A2A 1.4.1 interfaces used by the servers were checked against the official
-  `a2aproject/a2a-python` v1.4.1 source. Source inspection is not runtime proof.
-- GPU/VRAM was not queried; this project phase does not use GPU execution.
-- The uploaded project archive has no `.git` directory. The working copy is
-  separate from the archive and the archive remains unchanged. Berkeley course
-  files under `vendor/pacman` and `notepad.txt` are ignored by Git.
-- Remote starting point inspected before implementation: `master` at
-  `216e8899c6a0ea95353c1595d134fe2d010728a5`. New implementation commit is
-  recorded below after the GitHub push.
-
-## Current phase status
-
-| Phase | Status | Evidence / remaining gate |
-| --- | --- | --- |
-| 0 — Preserve project and historical baselines | Implemented | Existing Pac-Man code and agent benchmark files retained. Earlier Observer transport code is removed from the current product path; prior commits remain history. |
-| 1 — MCP read/action contracts | Implemented; expanded smoke pending | Versioned observations, board map, idempotent command IDs and receipt lookup are present. User supplied earlier smoke output passing version/map/receipt/conflict/stale checks. New terminal flags and the one-food terminal fixture still need the MCP smoke on the target environment. |
-| 2 — Food Route Planner | Tested | BFS routes around walls and covers direct ranking, unreachable paths, and fractional positions. Four tests passed in the user's macOS run; they also pass in this workspace. |
-| 3 — Ghost Risk Analyst | Implemented and unit-tested | Six fixtures cover exact uniform branches, immediate collision, capsule, last-food win, scared half-step capture, and misaligned ghost input. A new-process MCP smoke for all newest fields is pending. |
-| 4 — A2A specialists | Implemented; runtime pending | Separate route and risk servers, JSON contracts, and Agent Cards are present. `scripts/smoke_specialists.py` checks both results. A2A package/runtime unavailable here. |
-| 5 — Strategy Coordinator | Implemented; runtime pending | Default mode uses MCP for reads/actions and parallel A2A specialist calls; policy validates snapshot versions/actions/routes. Pure policy tests pass. One-turn A2A/MCP smoke is pending. |
-| 6 — Mission task/report/failure handling | Implemented; runtime pending | Bounded mission, call budget, deadline, cancellation signal, receipt reconciliation, report artifact, terminal/failure task states are implemented. Cancellation and failure behavior need A2A runtime exercises. |
-| 7 — Architecture/policy benchmark | Harness implemented; measurements pending | `scripts/benchmark_architecture.py` runs B0/B1/B2 on paired seeds and a separate policy comparison. No fresh score or latency result is claimed. |
-| 8 — Optional local Ollama | Planned / deferred | No model is downloaded or used. |
-
-## Implemented contracts and behavior
-
-- `GameObservation`: game ID/version, player and ghost positions/orientations,
-  ghost scared timers and start positions, RandomGhost policy label, capsule
-  and food coordinates, score, legal actions, terminal flags, scared duration,
-  and collision tolerance.
-- `BoardMap`: layout ID/dimensions and wall coordinates.
-- `ActionReceipt`: command ID, game ID, previous/new versions, action, and
-  resulting observation. Matching duplicate commands return the same receipt;
-  payload conflicts and stale versions are rejected.
-- Receipt storage is process-local and in-memory. It does not survive restart.
-- Risk estimates cover the candidate player move and one following ghost cycle.
-  They are not long-horizon forecasts or safety guarantees.
-- Strategy policies: `survival_first` filters by `max_acceptable_risk`, then
-  prefers lower risk and shorter routes; `score_first` ranks expected food rate
-  discounted by one-turn death probability. The MCP baseline uses Manhattan
-  distance and is only an explicit comparison mode.
-- Missions return stop reason, win/loss/ongoing outcome, score/food deltas,
-  committed decision evidence, call counts, stale conflicts, invalid actions,
-  latency and failures.
-
-## Verification run in this workspace
-
-- `python -m py_compile src/gamefoundry/*.py scripts/*.py tests/*.py` passed
-  using system Python 3.12.16.
-- `PYTHONPATH=src python -m unittest discover -s tests -v` passed 15 pure
-  tests using system Pydantic 2.13.4. The project lock specifies Python 3.13 and
-  Pydantic 2.14.4, so target-version rerun remains required.
-- `uv lock --check --offline` passed; the lockfile matches `pyproject.toml`.
-- Not run: MCP HTTP smoke, A2A specialist smoke, bounded mission smoke,
-  one-food terminal fixture, cancellation/failure integration checks, and
-  B0/B1/B2 benchmark.
-- No new benchmark measurements were produced.
-
-## Historical baseline evidence
-
-These are previously recorded user/developer results, not remeasured in this
-implementation pass:
-
-- Berkeley Pac-Man v1.004, Python 3.13.18, macOS, `smallClassic`, 100 episodes
-  per agent.
-- RandomPolicyAgent: average score -447.52, win rate 0%, 0 execution failures,
-  0.592s total wall time, 168.92 games/s.
-- InstrumentedGreedyAgent: -274.72 average score.
-- InstrumentedGreedyNoStopAgent: -136.61 average score.
-- InstrumentedMobilityAgent: -310.58 average score.
-- InstrumentedMobilityNoStopAgent: -204.70 average score.
-- Earlier `docs/progress.md` recorded historical timing/throughput. Those values
-  are not used to claim that the new multi-agent design is faster or better.
-
-## Decisions and known limitations
-
-- One MCP process owns one in-memory game; no reset tool or multi-game session
-  isolation exists.
-- Action receipts are not durable and cannot reconcile after process restart.
-- Risk analysis assumes the configured `RandomGhost` policy and current
-  Berkeley transition rules. A different ghost policy requires a new model and
-  deterministic fixtures.
-- A2A services currently use local HTTP without authentication. This is a
-  learning lab, not production multi-tenant infrastructure.
-- Pairing ghost seeds pairs initial conditions; different selected actions can
-  lead to different random trajectories.
-- The benchmark script measures local process/client costs and service latency;
-  it also emits paired bootstrap intervals. Results must be interpreted with the
-  recorded workload, sample size, and runtime limits.
-
-## Next action
-
-Run the unit, MCP smoke, specialist A2A smoke, one-turn strategy mission, and
-cancellation/failure checks in the user's Python 3.13 environment with the
-locked dependencies installed. Fix any runtime incompatibility before treating
-Phases 4–6 as accepted. Then run the matched architecture and policy benchmark;
-record the actual output, sample size, environment and commit. Phase 8 remains
-deferred until that evidence is available.
-
-## Implementation commit
-
-- Commit: `d815d5762daba6222bd1760b6f2f3b4bad86c567` — A2A Strategy Coordinator,
-  substantive route/risk specialists, bounded mission handling, smoke scripts,
-  and benchmark harness.
-
-## 2026-12-30 — Immutable topology and nested mission reports
-
-Status: Implemented and pure-unit-tested; target runtime acceptance pending.
-
-- MCP constructs the fixed layout topology once with `functools.cache` and
-  returns the cached `BoardMap` directly. Nested wall coordinates are tuples;
-  the JSON wall-position array format is unchanged.
-- `MissionReport` uses composition: `MissionSnapshot`, `MissionProgress`,
-  `MissionCallMetrics`, and `MissionExecutionMetrics`. Derived score/food
-  deltas and call totals are computed, and receipt lookups are not counted
-  twice. All known report consumers and benchmark/smoke scripts are migrated.
-  This is an intentional breaking change to the mission-report JSON shape;
-  restart the services and clients together.
-- Verification: the user supplied a successful cache identity check on macOS
-  Python 3.13.18 (one hit, one miss). The earlier MCP smoke output verified
-  versioned observations, receipt lookup and stale/conflicting commands.
-  These checks predated the final immutable-topology/report refactor.
-- In this workspace, 21/21 pure unit tests passed (15 existing, 4 report,
-  2 topology); source compilation and `uv lock --check --offline` passed.
-  Unit tests used Linux Python 3.12.16 and Pydantic 2.13.4. The Python 3.13.5
-  target environment lacks the project dependencies; no full HTTP smoke,
-  A2A mission or fresh benchmark was run here. No performance gain is claimed.
-- Deferred: specialist-side topology caching and map-reference protocol,
-  network payload/latency comparison, lifecycle checking of `game_id` in
-  `apply_action`, Phase 8 Ollama integration. Keep `game_id` in current
-  contracts; no multi-game support was added.
-- Next: run all tests and MCP/A2A smoke scripts on the locked Python 3.13
-  environment, then benchmark before further optimization. This change is
-  tracked by the commit containing this progress entry (parent `5f0ecb2`).
+This file records the current single-agent workflow and its verification
+history. The repository has one MCP game server, a local Ollama decision
+loop, pure Python route/risk analysis, engine-backed sampled lookahead
+and optional viewers. Earlier experiments and superseded contracts are
+not part of the current code tree; their original records remain in Git
+history. Test counts at earlier milestones apply to those revisions.
 
 ## 2026-12-30 — Nested game observation contract
 
@@ -168,14 +16,14 @@ Status: Implemented and pure-unit-tested; target integration pending.
 - Replaced parallel ghost arrays with ordered ghost records; incomplete records
   are rejected by Pydantic. Derived food count from positions, replaced three
   terminal booleans with `GameStatus`, and kept `done` as a derived Python
-  property. The MCP/A2A observation JSON shape changes intentionally.
+  property. The MCP observation JSON shape changes intentionally.
 - Migrated all known producers/consumers, direct benchmark, and smoke scripts.
   The route/risk decision algorithms retain their existing semantics.
 - 25/25 pure tests passed with Python 3.12.16 and Pydantic 2.13.4; source
   compilation passed. The refactor adds four observation tests and replaces
   the parallel-array alignment fixture with an incomplete-record validation
   fixture. No HTTP runtime verification or benchmark measurement yet.
-- Next: restart all MCP/A2A services and clients with matching contracts, then
+- Next: restart the MCP server and clients with matching contracts, then
   rerun the locked Python 3.13 tests and integration smoke scripts. Static
   rule/topology cache references and cross-lifecycle action checks remain deferred.
   Base commit: `2fd7850`.
@@ -186,9 +34,8 @@ Status: Implemented and mock-tested; live model and locked MCP runtime
 acceptance pending. Base: `1793564cbf0469218f3710e152604b5c688a50c0`.
 Tracked by the commit containing this progress entry.
 
-**Architecture decision:** the deterministic route planner and risk analyzer
-do not need independent A2A agents. Preserve the earlier experiment for reference,
-but use one LLM decision loop as the primary workflow. MCP still owns observation,
+**Architecture decision:** use one LLM decision loop, with deterministic
+route and risk functions providing evidence. MCP owns observation,
 topology, versioned actions and receipts. No new packages or contract changes.
 
 - Added `gamefoundry.llm_agent`: reads game state and topology, computes local
@@ -497,9 +344,6 @@ No source, dependency, model or game behavior changes.
   finite-horizon Monte Carlo, capture-and-survival metric and optional
   mission-first ghost tactics. Distinguishes reverse-BFS ghost targeting
   from the existing per-first-action food planner.
-- Moved legacy A2A launch/benchmark information to
-  [historical-a2a.md](historical-a2a.md). Explicitly separated historical
-  deterministic specialists and benchmark results from live LLM workflow.
 - Verified current implementation file hashes against the GitHub base,
   ran the risk guide's pure-Python example (death probability 1/3;
   three evaluated branches, one lethal), checked relative links and
@@ -513,3 +357,45 @@ No source, dependency, model or game behavior changes.
   absence of matched live-model win-rate claims.
 - Next: target Mac live verification and matched full-episode evaluation;
   do not infer quality improvement from the documentation or unit tests.
+
+## 2027-01-01 — Minimal single-agent product tree
+
+Status: Cleanup implemented, tested and dependency lock checked.
+Base: `6b449798de4c161467cef7209e9a2d28cc794da5`.
+
+- Removed the obsolete coordinator, separate analysis servers, service
+  adapters, mission/report DTOs, deterministic policy experiments,
+  benchmark artifacts, old smoke scripts and tests dedicated to removed
+  modules. The current LLM harness, pure route/risk/ghost analysis,
+  Monte Carlo rollouts, all five MCP tools, native viewer and spectator
+  remain. Earlier revisions remain available in Git history.
+- Removed unused direct dependencies and settings, plus the nonfunctional
+  hello-world console entry. Retained the local engine launcher and
+  unchanged MCP/Pydantic/Pydantic Settings version pins. Settings now ignore
+  unknown dotenv entries so an existing local config does not fail startup;
+  compare its known keys against the updated example.
+- The package resolver could not fetch the pinned release metadata in
+  the offline environment. Pruned the existing lock dependency graph
+  (including required extras and platform-marked dependencies) from
+  53 to 33 packages, preserving every retained package's version, source,
+  dependency metadata and wheel hashes. `uv lock --check --offline` and
+  `uv export --locked --offline` passed using Python 3.13.5. No pinned
+  package installation was possible here.
+- 64/64 retained tests passed on Linux Python 3.12.16; source compilation
+  and diff checks passed. The previous total of 72 included nine tests
+  for removed modules; a new dotenv compatibility test was added and the
+  nested observation test now covers the retained receipt contract.
+- Direct supplied-engine checks (MCP tool registration stub due to SDK
+  mismatch): verified the five registered tools, originalClassic seed 42
+  5x64 rollouts with unchanged observation/RNG/receipts, real versioned
+  East action to v1 (score 9, food 228), idempotent replay/lookup and stale
+  version rejection. Separate one-food fixture rejected an illegal move
+  without mutation, won on the last food, preserved receipt replay and
+  rejected post-terminal actions. No live pinned-MCP/Ollama/GUI run.
+- Updated README, architecture and progress to describe the retained
+  product only; kept the detailed risk analysis guide. Active tree
+  contains no retired service artifacts or dependencies. This cleanup
+  does not alter the game policy or model and is not a new win-rate claim.
+- Next: `git pull --ff-only`, `uv sync --locked`, run the retained tests
+  on the user's Python 3.13 target and restart the game server/agent for
+  native full-board play. Continue matched live evaluation.

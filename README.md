@@ -6,8 +6,8 @@ execution**. A local Ollama model plays the user's existing Berkeley CS188
 game engine through MCP. GameFoundry supplies the adapter, decision evidence,
 agent loop and verification, not the original game engine or assets.
 
-The primary workflow is **one LLM agent + one MCP game server**. No A2A service,
-hosted inference, model training, or GPU is required for this workflow.
+The architecture is **one LLM agent + one MCP game server**. No hosted
+inference, model training, or GPU is required for this workflow.
 
 ## Architecture at a glance
 
@@ -43,17 +43,17 @@ flowchart LR
 | [MCP, AI agents and the agent harness](docs/architecture.md) | Architecture, contracts, complete decision lifecycle, tool examples, memory, idempotency, safeguards and failure handling |
 | [Risk analysis and search](docs/risk-analysis.md) | Exact probability tree, ghost movement rules, BFS, Monte Carlo mathematics, capsule tactics, mission-first decisions and limitations |
 | [Engineering progress](docs/progress.md) | Milestones, verification, decisions, failures and next steps |
-| [Historical A2A experiment](docs/historical-a2a.md) | Optional deterministic specialist services and historical benchmark commands; not required for the LLM player |
 
 ## Run locally
 
 ### 1. Set up
 
-Use Python 3.13 and `uv`. The project declares MCP 2.4.1 and Pydantic
-2.14.4; use the repository's `uv.lock`.
+Use Python 3.13 and `uv`. The only direct runtime dependencies are
+MCP 2.4.1, Pydantic 2.14.4 and Pydantic Settings 2.16.4; use the repository's
+`uv.lock`.
 
 ```bash
-uv sync
+uv sync --locked
 test -f .env || cp .env.example .env
 ```
 
@@ -92,7 +92,9 @@ Use the same MCP URL in both terminals. The code defaults to port 8000 and
 `originalClassic.lay`; the supplied `.env.example` selects
 `smallClassic.lay`. The explicit URL above avoids the common port-8000
 conflict. If a port is already in use, stop the old server or choose a free
-port. One server process owns one in-memory game.
+port. One server process owns one in-memory game. Local `.env` files may
+contain unknown entries; settings ignore them. Review your file against
+`.env.example` to avoid stale or misspelled keys.
 
 ### 3. Run the LLM agent (terminal 2)
 
@@ -182,6 +184,27 @@ rejection. Use a disposable episode; restart it before the LLM plays.
 See the [architecture guide](docs/architecture.md#inspect-a-rollout-without-moving)
 for a read-only rollout smoke example.
 
+### Terminal and illegal-action smoke fixture
+
+Use a separate disposable server with the synthetic one-food fixture:
+
+```bash
+GAMEFOUNDRY_LAYOUT_DIR=tests/fixtures \
+GAMEFOUNDRY_LAYOUT=one_food.lay \
+GAMEFOUNDRY_MCP_SERVER_URL=http://127.0.0.1:8001/mcp \
+uv run python -m gamefoundry.mcp_server
+```
+
+In another terminal:
+
+```bash
+GAMEFOUNDRY_MCP_SERVER_URL=http://127.0.0.1:8001/mcp \
+uv run python scripts/smoke_mcp_terminal.py
+```
+
+This verifies invalid-action rejection and the final-food win, receipt replay
+and terminal rejection. It commits a move on the disposable fixture.
+
 ## Optional read-only browser spectator
 
 Keep the MCP server running and start the spectator in a third terminal:
@@ -201,10 +224,12 @@ The native viewer instead receives ordered committed submove frames.
 
 - Latest gameplay change: [`de69e88`](https://github.com/drsshz/GameFoundry/commit/de69e88320c1799a059ac815fa7b1f606c3bff63),
   mission-first capsule tactics and rollout continuation v3.
-- **72 tests passed** in the Linux/Python 3.12.16 development check on
-  2027-01-01. The target runtime is Python 3.13 with the repository's pinned
-  MCP SDK. The local verification environment used a different MCP SDK;
-  direct engine checks used a registration stub, not a live pinned-MCP run.
+- **64 retained tests passed** in the Linux/Python 3.12.16 development check
+  after cleanup on 2027-01-01. Obsolete tests for removed modules are no longer
+  included. The target runtime is Python 3.13 with the repository's pinned
+  MCP SDK; the local test environment used a different MCP SDK. The locked
+  dependency graph was checked offline, but the pinned runtime was not
+  installed in this verification environment.
 - One user-reported `qwen3:4b` run on the small board won in 75 turns
   with score 1375 (food remaining 0; roughly 41 seconds total). This is
   a single historical episode, not a measured win rate.
@@ -225,6 +250,3 @@ Do not conflate incomplete games with losses or use one success as a win rate.
 The service is a local lab, not a production multi-tenant control plane.
 It has no authentication or durable game/receipt store. Keep it on loopback.
 See [reliability and limits](docs/architecture.md#5-reliability-and-limits).
-
-The earlier A2A services and benchmark scripts are preserved as an
-[optional historical experiment](docs/historical-a2a.md).

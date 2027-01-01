@@ -1,8 +1,8 @@
 import unittest
 from pydantic import ValidationError
 from gamefoundry.contracts import (
-    Action, BoardItems, BoardMap, GameObservation, GameRules,
-    GameStatus, GhostObservation, PlayerObservation, RiskAnalysisRequest,
+    Action, ActionReceipt, BoardItems, GameObservation, GameRules,
+    GameStatus, GhostObservation, PlayerObservation,
 )
 
 
@@ -48,12 +48,16 @@ class GameObservationTests(unittest.TestCase):
             GameStatus.from_flags(won=True, lost=True)
         self.assertTrue(make_observation().model_copy(update={"status": GameStatus.WIN}).done)
 
-    def test_nested_a2a_payload_roundtrips(self) -> None:
-        request = RiskAnalysisRequest(
-            observation=make_observation(),
-            board_map=BoardMap(layout_id="fixture", width=5, height=5, wall_positions=()),
+    def test_nested_receipt_roundtrips(self) -> None:
+        observation = make_observation()
+        receipt = ActionReceipt(
+            command_id="fixture-command", game_id=observation.game_id,
+            previous_version=0, new_version=1,
+            action=Action.EAST, observation=observation,
         )
-        self.assertEqual(RiskAnalysisRequest.model_validate_json(request.model_dump_json()), request)
+        self.assertEqual(
+            ActionReceipt.model_validate_json(receipt.model_dump_json()), receipt
+        )
 
 
 if __name__ == "__main__":

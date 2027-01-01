@@ -1,7 +1,7 @@
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Action(StrEnum):
@@ -10,32 +10,6 @@ class Action(StrEnum):
     EAST = "East"
     WEST = "West"
     STOP = "Stop"
-
-
-class MissionObjective(StrEnum):
-    SURVIVAL_FIRST = "survival_first"
-    SCORE_FIRST = "score_first"
-
-
-class ExecutionMode(StrEnum):
-    MULTI_AGENT = "multi_agent"
-    INLINE_ANALYSIS = "inline_analysis"
-    MCP_BASELINE = "mcp_baseline"
-
-
-class MissionStopReason(StrEnum):
-    TERMINAL = "terminal"
-    MAX_TURNS = "max_turns"
-    CALL_BUDGET = "call_budget"
-    DEADLINE = "deadline"
-    CANCELLED = "cancelled"
-    RISK_THRESHOLD = "risk_threshold_exceeded"
-    NO_ROUTE = "no_route_available"
-    SPECIALIST_FAILURE = "specialist_failure"
-    INVALID_ASSESSMENT = "invalid_assessment"
-    MCP_FAILURE = "mcp_failure"
-    STALE_CONFLICT = "stale_conflict"
-    ACTION_OUTCOME_UNKNOWN = "action_outcome_unknown"
 
 
 class PlayerObservation(BaseModel):
@@ -132,7 +106,6 @@ class RouteCandidate(BaseModel):
     target_food: tuple[int, int]
     distance: int = Field(ge=0)
     path: list[tuple[int, int]]
-    expected_food_reward: int = Field(default=1, ge=0)
 
 
 class RouteAssessment(BaseModel):
@@ -197,98 +170,3 @@ class RolloutAssessment(BaseModel):
         ) for c in self.candidates):
             raise ValueError("Surviving-capture count conflicts with capture or death count.")
         return self
-
-
-class RiskAnalysisRequest(BaseModel):
-    observation: GameObservation
-    board_map: BoardMap
-
-
-class MissionRequest(BaseModel):
-    mission_id: str = Field(min_length=1, max_length=128)
-    game_id: str = Field(min_length=1, max_length=128)
-    objective: MissionObjective = MissionObjective.SURVIVAL_FIRST
-    execution_mode: ExecutionMode = ExecutionMode.MULTI_AGENT
-    max_turns: int = Field(default=25, ge=1, le=100)
-    call_budget: int = Field(default=128, ge=3, le=1000)
-    deadline_seconds: float = Field(default=120.0, gt=0.0, le=3600.0)
-    max_acceptable_risk: float = Field(default=0.0, ge=0.0, le=1.0)
-
-
-class TurnDecision(BaseModel):
-    turn: int = Field(ge=1)
-    observed_version: int = Field(ge=0)
-    command_id: str
-    action: Action
-    committed: bool
-    target_food: tuple[int, int] | None = None
-    route_distance: int | None = Field(default=None, ge=0)
-    expected_food_reward: int | None = Field(default=None, ge=0)
-    death_probability: float | None = Field(default=None, ge=0.0, le=1.0)
-    reason: str
-    decision_latency_ms: float = Field(ge=0.0)
-
-
-class MissionSnapshot(BaseModel):
-    version: int = Field(ge=0)
-    score: float
-    food_remaining: int = Field(ge=0)
-
-
-class MissionProgress(BaseModel):
-    initial: MissionSnapshot | None
-    final: MissionSnapshot | None
-    turns_completed: int = Field(ge=0)
-
-    @computed_field
-    @property
-    def score_delta(self) -> float | None:
-        if self.initial is None or self.final is None:
-            return None
-        return self.final.score - self.initial.score
-
-    @computed_field
-    @property
-    def food_collected(self) -> int | None:
-        if self.initial is None or self.final is None:
-            return None
-        return self.initial.food_remaining - self.final.food_remaining
-
-
-class MissionCallMetrics(BaseModel):
-    mcp_reads: int = Field(ge=0)
-    mcp_actions: int = Field(ge=0)
-    receipt_lookups: int = Field(ge=0)
-    route_agent_calls: int = Field(ge=0)
-    risk_agent_calls: int = Field(ge=0)
-
-    @computed_field
-    @property
-    def call_count(self) -> int:
-        # Receipt lookups are already included in MCP reads.
-        return (
-            self.mcp_reads
-            + self.mcp_actions
-            + self.route_agent_calls
-            + self.risk_agent_calls
-        )
-
-
-class MissionExecutionMetrics(BaseModel):
-    calls: MissionCallMetrics
-    stale_conflicts: int = Field(ge=0)
-    invalid_actions: int = Field(ge=0)
-    elapsed_seconds: float = Field(ge=0.0)
-
-
-class MissionReport(BaseModel):
-    mission_id: str
-    game_id: str
-    objective: MissionObjective
-    execution_mode: ExecutionMode
-    stop_reason: MissionStopReason
-    outcome: Literal["win", "loss", "ongoing", "unknown"]
-    progress: MissionProgress
-    metrics: MissionExecutionMetrics
-    decisions: list[TurnDecision]
-    failures: list[str]

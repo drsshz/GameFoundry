@@ -1,20 +1,16 @@
 [project]
 name = "gamefoundry"
 version = "0.1.0"
-description = "Add your description here"
+description = "Local LLM maze-game agent with MCP and risk analysis"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "a2a-sdk[http-server]==1.4.1",
-    "gymnasium>=1.4.0",
     "mcp==2.4.1",
-    "numpy>=2.5.5",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
 ]
 
 [project.scripts]
-gamefoundry = "gamefoundry:main"
 pacman = "gamefoundry:run_pacman"
 
 [build-system]

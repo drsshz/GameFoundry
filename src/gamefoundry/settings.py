@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from pydantic import (
     AnyHttpUrl,
@@ -25,25 +25,17 @@ class _Settings(BaseSettings):
         env_file=ROOT / ".env",
         env_file_encoding="utf-8",
         frozen=True,
+        # Shared/local .env files may contain unknown or obsolete settings.
+        extra="ignore",
     )
 
     engine_dir: Path = ENGINE
     layout_dir: Path = ENGINE / "layouts"
 
     mcp_server_name: NonEmptyStr = "GameFoundry"
-    transport: Literal["stdio", "streamable-http"] = "stdio"
 
     mcp_server_url: AnyHttpUrl = AnyHttpUrl(
         "http://127.0.0.1:8000/mcp"
-    )
-    strategy_url: AnyHttpUrl = AnyHttpUrl(
-        "http://127.0.0.1:9997"
-    )
-    risk_analyst_url: AnyHttpUrl = AnyHttpUrl(
-        "http://127.0.0.1:9998"
-    )
-    route_planner_url: AnyHttpUrl = AnyHttpUrl(
-        "http://127.0.0.1:9999"
     )
     ghost_seed: int | None = Field(default=None, ge=0)
 
@@ -52,12 +44,7 @@ class _Settings(BaseSettings):
         pattern=r"^[a-zA-Z0-9_-]+\.lay$",
     )
 
-    @field_validator(
-        "mcp_server_url",
-        "strategy_url",
-        "risk_analyst_url",
-        "route_planner_url",
-    )
+    @field_validator("mcp_server_url")
     @classmethod
     def require_url_host(cls, value: AnyHttpUrl) -> AnyHttpUrl:
         if not value.host:
