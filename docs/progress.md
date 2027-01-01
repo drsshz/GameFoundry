@@ -450,3 +450,17 @@ Status: User-provided macOS recording converted and README asset replaced.
   does not establish a terminal result or independently identify the model;
   the clip is not a matched benchmark. Original recording not committed.
 - No runtime or dependency changes. Full-board live evaluation remains pending.
+
+## 2027-01-01 — Public repository preparation
+
+Status: README quickstart and source attribution reviewed; release preparation.
+
+- Added a standalone clone/install/model/engine setup guide, small-board
+  first run, two-terminal workflow, and troubleshooting. Retained the
+  architecture, risk guide, native gameplay GIF and honest test limitations.
+- Reviewed all 23 reachable commits on master before this documentation change:
+  no tracked vendor directory or .env file, and a pattern scan of 166 unique
+  text blobs (excluding lockfile and GIFs) found no obvious credentials or
+  personal local paths. This is a limited review, not a formal security audit.
+- No runtime changes; prior 59-test result remains historical. Clean install
+  on a new external machine has not been executed here.
